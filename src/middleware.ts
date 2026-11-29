@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySession } from "@/lib/session";
 
-const PUBLIC = ["/login", "/api/health", "/sso/callback", "/api/portal/summary"];
+// /api/integrations/* بتتحقق بسر مشترك جوه الـroute نفسه (مش بجلسة)
+const PUBLIC = ["/login", "/api/health", "/sso/callback", "/api/portal/summary", "/api/integrations"];
 
 export async function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;

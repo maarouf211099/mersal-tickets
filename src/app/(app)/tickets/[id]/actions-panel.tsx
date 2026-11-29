@@ -23,6 +23,8 @@ type Props = {
   isManager: boolean;
   targets: { id: string; name: string; isResearch?: boolean }[];
   casesOn?: boolean;
+  mersalInCases?: boolean;
+  caseLink?: string | null;
   assignable: { id: string; fullName: string }[];
   assignedToId: string | null;
   details: DetailsDefaults;
@@ -72,7 +74,18 @@ export function TicketActions(p: Props) {
       )}
 
       {p.perms.canTriage && <TriageCard pending={pending} onSubmit={(level, note) => run("triage", "تم تصنيف الحالة", () => triageTicket(p.ticketId, level, note))} />}
-      {p.perms.canMersalDecide && !p.isDevice && <MersalDecisionCard pending={pending} busy={busy}
+      {p.perms.canMersalDecide && !p.isDevice && p.mersalInCases && (
+        <Card title="⚖️ قرار مرسال" tone="doctor">
+          <p className="text-sm leading-relaxed text-slate-700">
+            القرار بيتاخد من <b>سيستم الحالات</b>: افتح الحالة ← تاب <b>القرارات</b> ← <b>«قرار طوارئ»</b>.
+            أول ما تسجّله هناك، التذكرة هتتحرك هنا لوحدها (تكفل ← طبيب المتابعة، استبعاد / غلق ← Admin الطوارئ).
+          </p>
+          {p.caseLink
+            ? <a href={p.caseLink} target="_blank" rel="noopener noreferrer" className="mt-3 flex items-center justify-center gap-1.5 rounded-xl bg-ink-800 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-ink-900">🗂️ افتح الحالة في سيستم الحالات</a>
+            : <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">التذكرة مفيهاش كود حالة — ضيف الكود من «تعديل البيانات» علشان القرار يوصل.</p>}
+        </Card>
+      )}
+      {p.perms.canMersalDecide && !p.isDevice && !p.mersalInCases && <MersalDecisionCard pending={pending} busy={busy}
         onSubmit={(d, c, sp, clear) => run(`mersal-${d}`, d === "sponsor" ? "تم التكفل — اتحوّلت لطبيب المتابعة" : "تم القرار — اتحوّلت لـ Admin الطوارئ لإبلاغ الحالة", () => decideMersal(p.ticketId, d, c, sp), clear)} />}
       {p.perms.canResearch && <ResearchCard pending={pending} onSubmit={(d, c) => run("research", d === "accepted" ? "تم قبول الحالة" : "تم رفض الحالة وإغلاق التذكرة", () => decideResearch(p.ticketId, d, c))} />}
 

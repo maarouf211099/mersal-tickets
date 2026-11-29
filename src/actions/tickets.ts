@@ -15,9 +15,9 @@ import {
   EGYPTIAN, TEAM, TRIAGE_LABELS, identityError, normalizeDigits, parseMentions,
   GENDERS, OUTBOUND_EMERGENCY_SLA_MINUTES, researchOutcome, slaDeadlineAfterReceive, slaDeadlineAfterTransfer,
   slaDeadlineFor, transferTargets, transferTargetsForTicket, triageHolders,
-  MERSAL_DECISION_LABELS, RESEARCH_REQUEST_TYPES, SPONSOR_RATES, mersalDecisionTarget, type MersalDecision,
+  RESEARCH_REQUEST_TYPES, type MersalDecision,
 } from "@/lib/workflow";
-import { casesEnabled, pushCaseDecision } from "@/lib/cases";
+import { applyMersalDecision, validateDecision } from "@/lib/mersal-decision";
 
 type Result = { ok: true; warning?: string } | { ok: false; error: string };
 
@@ -472,6 +472,7 @@ export async function decideResearch(ticketId: string, decision: "accepted" | "r
 }
 
 // ─── قرار قرارات مرسال: تكفل ← طبيب المتابعة / استبعاد أو غلق ← Admin الطوارئ ───
+// المنطق نفسه في lib/mersal-decision.ts (نفس اللي بيستخدمه القرار الجاي من سيستم الحالات)
 export async function decideMersal(
   ticketId: string, decision: MersalDecision, comment: string, sponsor?: { amount: string; rate: string; duration: string },
 ): Promise<Result> {
@@ -479,64 +480,9 @@ export async function decideMersal(
     const user = await requireUser();
     const { ticket, perms } = await loadWithPerms(user, ticketId);
     if (!perms.canMersalDecide) return { ok: false, error: "القرار من صلاحية فريق قرارات مرسال فقط" };
-    if (!(decision in MERSAL_DECISION_LABELS)) return { ok: false, error: "قرار غير صحيح" };
-    const text = comment.trim();
-    if (decision !== "sponsor" && text.length < 3) return { ok: false, error: "اكتب سبب القرار" };
-    const amount = decision === "sponsor" ? (sponsor?.amount ?? "").trim().slice(0, 200) : "";
-    const rate = decision === "sponsor" ? (sponsor?.rate ?? "").trim() : "";
-    const duration = decision === "sponsor" ? (sponsor?.duration ?? "").trim().slice(0, 200) : "";
-    if (decision === "sponsor" && !amount) return { ok: false, error: "اكتب قيمة المساهمة" };
-    if (decision === "sponsor" && !(SPONSOR_RATES as readonly string[]).includes(rate)) return { ok: false, error: "اختار معدل المساهمة: مرة واحدة أو متكرر (يوميًا / شهريًا)" };
-    if (decision === "sponsor" && !duration) return { ok: false, error: "اكتب مدة القرار" };
-
-    const pair = await teamsByCode([TEAM.MERSAL_DECISIONS, mersalDecisionTarget(decision)]);
-    const decisions = pair.find((t) => t.code === TEAM.MERSAL_DECISIONS)!;
-    const target = pair.find((t) => t.code === mersalDecisionTarget(decision))!;
-    const label = MERSAL_DECISION_LABELS[decision];
-    const decisionText = `قرار مرسال: ${label}${amount ? `\nقيمة المساهمة: ${amount}\nمعدل المساهمة: ${rate}\nمدة القرار: ${duration}` : ""}${text ? `\n${text}` : ""}`;
-    const now = new Date();
-    const newDeadline = slaDeadlineAfterTransfer(ticket.type, target.code, now);
-
-    await prisma.$transaction(async (tx) => {
-      await tx.ticketTeam.deleteMany({ where: { ticketId, teamId: decisions.id } });
-      await upsertHolder(tx, ticketId, target.id);
-      await tx.ticket.update({
-        where: { id: ticketId },
-        data: {
-          mersalDecision: decision, mersalDecidedAt: now, mersalDecidedById: user.id,
-          sponsorAmount: amount || null, sponsorRate: rate || null, decisionDuration: duration || null,
-          receivedAt: null, receivedById: null, assignedToId: null,
-          ...(newDeadline && { slaDeadline: newDeadline, slaBreachNotifiedAt: null }),
-        },
-      });
-      await tx.ticketComment.create({ data: { ticketId, authorId: user.id, kind: "note", body: decisionText } });
-      await tx.ticketEvent.create({ data: { ticketId, actorId: user.id, action: "mersal_decision", metadata: { decision, label, to: target.name, comment: text || null, ...(amount && { amount, rate, duration }) } } });
-    });
-
-    // القرار بيتسجل كمان في قرارات الحالة في سيستم الحالات (لو التذكرة عليها كود) — الفشل ما بيلغيش القرار هنا
-    let warning: string | undefined;
-    const caseCode = normalizeDigits(ticket.caseCode ?? "").trim();
-    if (caseCode && casesEnabled()) {
-      try {
-        await pushCaseDecision(caseCode, `${decisionText}\n— من نظام التذاكر (${ticket.ticketNumber}) بواسطة ${user.name}`);
-        await prisma.ticketEvent.create({ data: { ticketId, actorId: user.id, action: "case_decision_synced", metadata: { code: caseCode } } });
-      } catch (e) {
-        const why = e instanceof Error ? e.message : "خطأ غير معروف";
-        warning = `القرار اتسجل على التذكرة، لكن ماتسجلش في سيستم الحالات: ${why}`;
-        await prisma.ticketEvent.create({ data: { ticketId, actorId: user.id, action: "case_decision_sync_failed", metadata: { code: caseCode, error: why } } });
-      }
-    } else if (!caseCode && casesEnabled()) {
-      warning = "القرار اتسجل على التذكرة بس — التذكرة مفيهاش كود حالة علشان يتسجل في سيستم الحالات";
-    }
-
-    await notify({
-      userIds: await teamMemberIds([target.id], user.id),
-      ticketId, type: "transfer",
-      title: decision === "sponsor"
-        ? `✅ قرار مرسال: تكفل (${amount} — ${rate}) — ${ticket.ticketNumber} عند طبيب المتابعة`
-        : `📞 قرار مرسال: ${label} — بلّغ الحالة (${ticket.ticketNumber})`,
-      body: text || undefined,
-    });
+    const v = validateDecision({ decision, text: comment, ...sponsor });
+    if (!v.ok) return { ok: false, error: v.error };
+    const { warning } = await applyMersalDecision(ticket, v.data, { userId: user.id, name: user.name }, { source: "tickets" });
     refresh(ticketId);
     return warning ? { ok: true, warning } : { ok: true };
   });

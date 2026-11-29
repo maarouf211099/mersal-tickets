@@ -211,6 +211,9 @@ model Ticket {
   sponsorRate         String?
   // مدة القرار (نص حر) — مع التكفل
   decisionDuration    String?
+  // أعضاء لجنة القرار، ومصدر القرار: tickets (من هنا) أو cases (من سيستم الحالات)
+  decisionCommittee   String?
+  decisionSource      String?
   // نوع الطلب لما التذكرة تتحول للأبحاث: بحث / إعادة مناقشة / استبيان
   researchRequestType String?
   mersalDecidedAt     DateTime?

@@ -193,6 +193,8 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
             {ticket.sponsorAmount && <Info label="قيمة المساهمة">{ticket.sponsorAmount}</Info>}
             {ticket.sponsorRate && <Info label="معدل المساهمة">{ticket.sponsorRate}</Info>}
             {ticket.decisionDuration && <Info label="مدة القرار">{ticket.decisionDuration}</Info>}
+            {ticket.decisionCommittee && <Info label="أعضاء لجنة القرار">{ticket.decisionCommittee}</Info>}
+            {ticket.mersalDecision && ticket.decisionSource === "cases" && <Info label="مصدر القرار">🗂️ سيستم الحالات</Info>}
             {ticket.researchRequestType && <Info label="نوع طلب الأبحاث">{ticket.researchRequestType}</Info>}
           </div>
 
@@ -372,6 +374,9 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
           isManager={isManager(user)}
           targets={targets.map((t) => ({ id: t.id, name: t.name, isResearch: t.code === TEAM.RESEARCH }))}
           casesOn={casesEnabled()}
+          // القرار بيتاخد من سيستم الحالات لما الربط العكسي مفعّل — والمدير بس يقدر ياخده من هنا كاحتياطي
+          mersalInCases={!!process.env.CASES_WEBHOOK_SECRET && !isManager(user)}
+          caseLink={ticket.caseCode?.trim() ? `${(process.env.CASES_PUBLIC_URL || "https://mersal-ngo.info:4443").replace(/\/+$/, "")}/#case=${encodeURIComponent(ticket.caseCode.trim())}` : null}
           assignable={assignable.map((p) => ({ id: p.id, fullName: p.fullName }))}
           assignedToId={ticket.assignedToId}
           isEmergency={ticket.type === "emergency"}
