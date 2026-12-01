@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { prisma } from "@/lib/prisma";
-import { TEAM, TYPE_LABELS } from "@/lib/workflow";
+import { TEAM, TYPE_LABELS, normalizeDigits } from "@/lib/workflow";
 
 export const dynamic = "force-dynamic";
 
@@ -37,10 +37,16 @@ export async function GET(req: Request) {
     }),
   ]);
 
+  // التذاكر اللي من غير كود حالة (فاضي أو «لا يوجد» أو «-») بتيجي برضه بـ noCode — سيستم الحالات بيكتب القرار
+  // عليها برقم التذكرة بدل ما يفتح ملف حالة
   const items = rows
-    .filter((r) => r.ticket.caseCode?.trim())
-    .map((r) => ({
-      code: r.ticket.caseCode!.trim(),
+    .map((r) => {
+      const code = normalizeDigits(r.ticket.caseCode ?? "").replace(/\D/g, "");
+      return { r, code };
+    })
+    .map(({ r, code }) => ({
+      code,
+      noCode: !code,
       name: r.ticket.beneficiaryName,
       ticketNumber: r.ticket.ticketNumber,
       type: TYPE_LABELS[r.ticket.type],
@@ -52,6 +58,6 @@ export async function GET(req: Request) {
     ok: true,
     members: members.map((m) => m.username.toLowerCase()),
     items,
-    withoutCode: rows.length - items.length,
+    withoutCode: items.filter((x) => x.noCode).length,
   });
 }

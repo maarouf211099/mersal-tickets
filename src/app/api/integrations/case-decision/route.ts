@@ -20,6 +20,7 @@ type Payload = {
   code?: string | number; decision?: string; text?: string; amount?: string; rate?: string; duration?: string;
   committee?: string; author?: string; authorName?: string;
   share?: string; // تكفل: "with" بمشاركة / "without" دون مشاركة (نص القرار بس)
+  ticketNumber?: string; // تذكرة مالهاش كود حالة: القرار بيتنفّذ عليها هي بالرقم
 };
 
 export async function POST(req: Request) {
@@ -28,8 +29,9 @@ export async function POST(req: Request) {
 
   const p = (await req.json().catch(() => null)) as Payload | null;
   if (!p) return Response.json({ ok: false, error: "بيانات غير صالحة" }, { status: 400 });
-  const code = normalizeDigits(String(p.code ?? "")).trim();
-  if (!code) return Response.json({ ok: false, error: "كود الحالة ناقص" }, { status: 400 });
+  const code = normalizeDigits(String(p.code ?? "")).replace(/\D/g, "");
+  const ticketNumber = String(p.ticketNumber ?? "").trim();
+  if (!code && !ticketNumber) return Response.json({ ok: false, error: "كود الحالة ناقص" }, { status: 400 });
   const v = validateDecision({ decision: String(p.decision ?? ""), text: p.text, amount: p.amount, rate: p.rate, duration: p.duration, committee: p.committee, share: p.share });
   if (!v.ok) return Response.json({ ok: false, error: v.error }, { status: 400 });
 
@@ -40,8 +42,11 @@ export async function POST(req: Request) {
   }) : null;
   const actor = { userId: user?.id ?? null, name: user?.fullName ?? (String(p.authorName ?? p.author ?? "").trim() || "سيستم الحالات") };
 
+  // من غير كود: التذكرة نفسها بالرقم. بالكود: كل التذاكر المفتوحة بالكود ده (زي الأول)
   const open = await prisma.ticket.findMany({
-    where: { caseCode: code, status: "pending", type: { not: "device_request" } },
+    where: code
+      ? { caseCode: code, status: "pending", type: { not: "device_request" } }
+      : { ticketNumber, status: "pending", type: { not: "device_request" } },
     select: { id: true, ticketNumber: true, type: true, caseCode: true, teams: { where: { access: "holder" }, select: { team: { select: { code: true } } } } },
     orderBy: { createdAt: "desc" },
   });
@@ -74,6 +79,6 @@ export async function POST(req: Request) {
   const message = applied.length
     ? `اتنفذ في نظام التذاكر: ${applied.join("، ")}`
     : noted.length ? `مفيش تذكرة عند قرارات مرسال — اتسجل ملاحظة على: ${noted.join("، ")}`
-    : "مفيش تذكرة مفتوحة في نظام التذاكر بالكود ده";
+    : code ? "مفيش تذكرة مفتوحة في نظام التذاكر بالكود ده" : `التذكرة ${ticketNumber} مش مفتوحة في نظام التذاكر`;
   return Response.json({ ok: true, applied, noted, message });
 }
