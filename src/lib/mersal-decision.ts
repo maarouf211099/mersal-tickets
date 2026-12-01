@@ -12,28 +12,44 @@ import {
 
 export type DecisionInput = {
   decision: MersalDecision; text: string; amount: string; rate: string; duration: string; committee: string;
+  // تكفل بمشاركة / دون مشاركة (سيستم الحالات بيبعتها). فاضية = تكفل عادي (زرار التذكرة)
+  share: "" | "with" | "without";
 };
 
+// «تكفل دون مشاركة»: نص القرار بس — مفيش قيمة ولا معدل ولا مدة
+export const NO_SHARE_AMOUNT = "دون مشاركة";
+
+export function decisionLabel(d: Pick<DecisionInput, "decision" | "share">): string {
+  if (d.decision === "sponsor" && d.share === "without") return "تكفل دون مشاركة";
+  if (d.decision === "sponsor" && d.share === "with") return "تكفل بمشاركة";
+  return MERSAL_DECISION_LABELS[d.decision];
+}
+
 export function validateDecision(raw: {
-  decision: string; text?: string; amount?: string; rate?: string; duration?: string; committee?: string;
+  decision: string; text?: string; amount?: string; rate?: string; duration?: string; committee?: string; share?: string;
 }): { ok: true; data: DecisionInput } | { ok: false; error: string } {
   const decision = raw.decision as MersalDecision;
   if (!(decision in MERSAL_DECISION_LABELS)) return { ok: false, error: "قرار غير صحيح" };
   const text = (raw.text ?? "").trim().slice(0, 4000);
   const sponsor = decision === "sponsor";
+  const committee = (raw.committee ?? "").split(/[,،]/).map((s) => s.trim()).filter(Boolean).join("، ").slice(0, 1000);
+  if (sponsor && raw.share === "without") {
+    if (text.length < 3) return { ok: false, error: "اكتب نص القرار" };
+    return { ok: true, data: { decision, text, amount: "", rate: "", duration: "", committee, share: "without" } };
+  }
+  const share: DecisionInput["share"] = sponsor && raw.share === "with" ? "with" : "";
   const amount = sponsor ? (raw.amount ?? "").trim().slice(0, 200) : "";
   const rate = sponsor ? (raw.rate ?? "").trim() : "";
   const duration = sponsor ? (raw.duration ?? "").trim().slice(0, 200) : "";
-  const committee = (raw.committee ?? "").split(/[,،]/).map((s) => s.trim()).filter(Boolean).join("، ").slice(0, 1000);
   if (!sponsor && text.length < 3) return { ok: false, error: "اكتب سبب القرار" };
   if (sponsor && !amount) return { ok: false, error: "اكتب قيمة المساهمة" };
   if (sponsor && !(SPONSOR_RATES as readonly string[]).includes(rate)) return { ok: false, error: "اختار معدل المساهمة: مرة واحدة أو متكرر (يوميًا / شهريًا)" };
   if (sponsor && !duration) return { ok: false, error: "اكتب مدة القرار" };
-  return { ok: true, data: { decision, text, amount, rate, duration, committee } };
+  return { ok: true, data: { decision, text, amount, rate, duration, committee, share } };
 }
 
 export function decisionText(d: DecisionInput): string {
-  const label = MERSAL_DECISION_LABELS[d.decision];
+  const label = decisionLabel(d);
   return [
     `قرار مرسال: ${label}`,
     d.amount && `قيمة المساهمة: ${d.amount}`,
@@ -61,7 +77,7 @@ export async function applyMersalDecision(
     ?? (await prisma.user.findFirst({ where: { role: "manager", isActive: true }, orderBy: { createdAt: "asc" }, select: { id: true } }))?.id;
   if (!authorId) throw new Error("مفيش مدير في نظام التذاكر يتسجل باسمه القرار");
 
-  const label = MERSAL_DECISION_LABELS[d.decision];
+  const label = decisionLabel(d);
   const body = decisionText(d) + (opts.source === "cases" ? `\n— من سيستم الحالات بواسطة ${actor.name}` : "");
   const now = new Date();
   const newDeadline = slaDeadlineAfterTransfer(ticket.type as never, target.code, now);
@@ -76,7 +92,7 @@ export async function applyMersalDecision(
       where: { id: ticket.id },
       data: {
         mersalDecision: d.decision, mersalDecidedAt: now, mersalDecidedById: actor.userId,
-        sponsorAmount: d.amount || null, sponsorRate: d.rate || null, decisionDuration: d.duration || null,
+        sponsorAmount: d.share === "without" ? NO_SHARE_AMOUNT : (d.amount || null), sponsorRate: d.rate || null, decisionDuration: d.duration || null,
         decisionCommittee: d.committee || null, decisionSource: opts.source,
         receivedAt: null, receivedById: null, assignedToId: null,
         ...(newDeadline && { slaDeadline: newDeadline, slaBreachNotifiedAt: null }),
@@ -90,6 +106,7 @@ export async function applyMersalDecision(
           decision: d.decision, label, to: target.name, comment: d.text || null, source: opts.source,
           ...(opts.source === "cases" && { by: actor.name }),
           ...(d.amount && { amount: d.amount, rate: d.rate, duration: d.duration }),
+          ...(d.share && { share: d.share }),
           ...(d.committee && { committee: d.committee }),
         },
       },
@@ -117,7 +134,9 @@ export async function applyMersalDecision(
   await notify({
     userIds: await teamMemberIds([target.id], actor.userId ?? undefined),
     ticketId: ticket.id, type: "transfer",
-    title: d.decision === "sponsor"
+    title: d.decision === "sponsor" && d.share === "without"
+      ? `✅ قرار مرسال: تكفل دون مشاركة — ${ticket.ticketNumber} عند طبيب المتابعة`
+      : d.decision === "sponsor"
       ? `✅ قرار مرسال: تكفل (${d.amount} — ${d.rate}) — ${ticket.ticketNumber} عند طبيب المتابعة`
       : `📞 قرار مرسال: ${label} — بلّغ الحالة (${ticket.ticketNumber})`,
     body: d.text || undefined,

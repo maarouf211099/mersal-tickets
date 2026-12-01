@@ -19,6 +19,7 @@ function authorized(req: Request): boolean {
 type Payload = {
   code?: string | number; decision?: string; text?: string; amount?: string; rate?: string; duration?: string;
   committee?: string; author?: string; authorName?: string;
+  share?: string; // تكفل: "with" بمشاركة / "without" دون مشاركة (نص القرار بس)
 };
 
 export async function POST(req: Request) {
@@ -29,7 +30,7 @@ export async function POST(req: Request) {
   if (!p) return Response.json({ ok: false, error: "بيانات غير صالحة" }, { status: 400 });
   const code = normalizeDigits(String(p.code ?? "")).trim();
   if (!code) return Response.json({ ok: false, error: "كود الحالة ناقص" }, { status: 400 });
-  const v = validateDecision({ decision: String(p.decision ?? ""), text: p.text, amount: p.amount, rate: p.rate, duration: p.duration, committee: p.committee });
+  const v = validateDecision({ decision: String(p.decision ?? ""), text: p.text, amount: p.amount, rate: p.rate, duration: p.duration, committee: p.committee, share: p.share });
   if (!v.ok) return Response.json({ ok: false, error: v.error }, { status: 400 });
 
   // صاحب القرار: لو له حساب هنا بنفس اسم المستخدم بيتسجل باسمه
