@@ -10,6 +10,7 @@ import { TYPE_LABELS, minutesLabel, type TicketType } from "@/lib/workflow";
 type S = {
   sla: Record<TicketType, number>;
   closeCategories: string[];
+  donationCloseCategories: string[];
   announcement: { text: string; tone: "info" | "warning" | "danger"; active: boolean };
 };
 const TYPES: { key: TicketType; icon: string }[] = [{ key: "emergency", icon: "🚨" }, { key: "new_case", icon: "🆕" }, { key: "follow_up", icon: "📋" }];
@@ -26,27 +27,16 @@ export function SettingsForm({ initial }: { initial: S }) {
     return [key, m % 60 === 0 ? { n: String(m / 60), unit: "h" } : { n: String(m), unit: "m" }];
   })) as Record<TicketType, { n: string; unit: string }>);
   const [cats, setCats] = useState(initial.closeCategories);
-  const [newCat, setNewCat] = useState("");
+  const [dcats, setDcats] = useState(initial.donationCloseCategories);
   const [ann, setAnn] = useState(initial.announcement);
   const minutes = (k: TicketType) => Math.round(Number(sla[k].n) * (sla[k].unit === "h" ? 60 : 1));
-
-  function addCat() {
-    const v = newCat.trim();
-    if (v.length < 2) return;
-    if (cats.includes(v)) { toast("السبب موجود بالفعل", "error"); return; }
-    setCats([...cats, v]); setNewCat("");
-  }
-  const move = (i: number, d: number) => {
-    const j = i + d; if (j < 0 || j >= cats.length) return;
-    const c = [...cats]; [c[i], c[j]] = [c[j], c[i]]; setCats(c);
-  };
 
   function save() {
     for (const { key } of TYPES) if (!(minutes(key) >= 1)) { toast(`مهلة «${TYPE_LABELS[key]}» غير صحيحة`, "error"); return; }
     start(async () => {
       const r = await saveSettings({
         sla: { emergency: minutes("emergency"), new_case: minutes("new_case"), follow_up: minutes("follow_up") },
-        closeCategories: cats, announcement: ann,
+        closeCategories: cats, donationCloseCategories: dcats, announcement: ann,
       });
       if (!r.ok) { toast(r.error, "error"); return; }
       toast("تم حفظ الإعدادات");
@@ -76,27 +66,8 @@ export function SettingsForm({ initial }: { initial: S }) {
         <p className="mt-3 text-xs text-slate-500">ملاحظة: تذكرة الطوارئ المحوَّلة إلى «التسجيل والاتصال الخارجي» تبقى مهلتها 48 ساعة من وقت التحويل.</p>
       </section>
 
-      <section className="card p-5">
-        <h2 className="mb-1 font-bold text-slate-900">✅ أسباب إغلاق التذكرة</h2>
-        <p className="mb-4 text-sm text-slate-500">القائمة التي يختار منها الموظف عند الإغلاق. الترتيب هنا هو ترتيب ظهورها.</p>
-        <ul className="space-y-1.5">
-          {cats.map((c, i) => (
-            <li key={c} className="flex items-center gap-2 rounded-xl border border-slate-100 bg-white px-3 py-2 text-sm">
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-500">{i + 1}</span>
-              <span className="min-w-0 flex-1 truncate">{c}</span>
-              <button type="button" aria-label="لأعلى" disabled={i === 0} onClick={() => move(i, -1)} className="rounded-md px-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30">▲</button>
-              <button type="button" aria-label="لأسفل" disabled={i === cats.length - 1} onClick={() => move(i, 1)} className="rounded-md px-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30">▼</button>
-              <button type="button" aria-label="حذف" disabled={cats.length === 1} onClick={() => setCats(cats.filter((x) => x !== c))} className="rounded-md px-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-30">✕</button>
-            </li>
-          ))}
-        </ul>
-        <div className="mt-3 flex gap-2">
-          <Input value={newCat} onChange={(e) => setNewCat(e.target.value)} maxLength={80} placeholder="سبب جديد…"
-            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addCat(); } }} />
-          <Button type="button" variant="secondary" onClick={addCat} disabled={newCat.trim().length < 2}>إضافة</Button>
-        </div>
-        <p className="mt-2 text-xs text-slate-500">حذف سبب لا يغيّر التذاكر التي أُغلقت به من قبل.</p>
-      </section>
+      <CatEditor title="✅ أسباب إغلاق التذكرة" desc="القائمة التي يختار منها الموظف عند الإغلاق. الترتيب هنا هو ترتيب ظهورها." items={cats} setItems={setCats} />
+      <CatEditor title="🎁 أسباب إغلاق تذاكر التبرعات العينية" desc="بتظهر بس في تذاكر التبرعات العينية بدل أسباب الإغلاق العادية." items={dcats} setItems={setDcats} />
 
       <section className="card p-5">
         <h2 className="mb-1 font-bold text-slate-900">📢 إعلان لكل المستخدمين</h2>
@@ -121,5 +92,43 @@ export function SettingsForm({ initial }: { initial: S }) {
         <Button size="lg" loading={pending} onClick={save}>حفظ الإعدادات</Button>
       </div>
     </div>
+  );
+}
+
+// محرر قايمة أسباب الإغلاق (ترتيب / حذف / إضافة)
+function CatEditor({ title, desc, items, setItems }: { title: string; desc: string; items: string[]; setItems: (v: string[]) => void }) {
+  const [newCat, setNewCat] = useState("");
+  function addCat() {
+    const v = newCat.trim();
+    if (v.length < 2) return;
+    if (items.includes(v)) { toast("السبب موجود بالفعل", "error"); return; }
+    setItems([...items, v]); setNewCat("");
+  }
+  const move = (i: number, d: number) => {
+    const j = i + d; if (j < 0 || j >= items.length) return;
+    const c = [...items]; [c[i], c[j]] = [c[j], c[i]]; setItems(c);
+  };
+  return (
+    <section className="card p-5">
+      <h2 className="mb-1 font-bold text-slate-900">{title}</h2>
+      <p className="mb-4 text-sm text-slate-500">{desc}</p>
+      <ul className="space-y-1.5">
+        {items.map((c, i) => (
+          <li key={c} className="flex items-center gap-2 rounded-xl border border-slate-100 bg-white px-3 py-2 text-sm">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-500">{i + 1}</span>
+            <span className="min-w-0 flex-1 truncate">{c}</span>
+            <button type="button" aria-label="لأعلى" disabled={i === 0} onClick={() => move(i, -1)} className="rounded-md px-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30">▲</button>
+            <button type="button" aria-label="لأسفل" disabled={i === items.length - 1} onClick={() => move(i, 1)} className="rounded-md px-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30">▼</button>
+            <button type="button" aria-label="حذف" disabled={items.length === 1} onClick={() => setItems(items.filter((x) => x !== c))} className="rounded-md px-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-30">✕</button>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-3 flex gap-2">
+        <Input value={newCat} onChange={(e) => setNewCat(e.target.value)} maxLength={80} placeholder="سبب جديد…"
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addCat(); } }} />
+        <Button type="button" variant="secondary" onClick={addCat} disabled={newCat.trim().length < 2}>إضافة</Button>
+      </div>
+      <p className="mt-2 text-xs text-slate-500">حذف سبب لا يغيّر التذاكر التي أُغلقت به من قبل.</p>
+    </section>
   );
 }

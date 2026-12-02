@@ -7,7 +7,7 @@ import { cn, displayName } from "@/lib/utils";
 import { Logo } from "./logo";
 import { QuickSearch, openQuickSearch } from "./quick-search";
 
-type NavUser = { name: string; role: string; teams: string[] };
+type NavUser = { name: string; role: string; teams: string[]; donations?: boolean };
 
 export function Nav({ user, initialUnread }: { user: NavUser; initialUnread: number }) {
   const pathname = usePathname();
@@ -87,6 +87,8 @@ export function Nav({ user, initialUnread }: { user: NavUser; initialUnread: num
     { href: "/tickets",   label: "التذاكر",  icon: TicketIcon },
     { href: "/approvals", label: "الموافقات", icon: DocIcon },
     { href: "/devices",   label: "الأجهزة",  icon: HeartIcon },
+    // التبرعات العينية: لفرق التبرعات والمدير بس
+    ...(user.donations ? [{ href: "/donations", label: "التبرعات", icon: GiftIcon }] : []),
   ];
   const utilityNav = [
     { href: "/notifications", label: "الإشعارات", icon: BellIcon, badge: unread },
@@ -409,4 +411,7 @@ function PlusIcon(p: { className?: string }) {
 }
 function HeartIcon(p: { className?: string }) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" {...p}><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/><path d="M8 12h2l1.5-3 2 5 1.5-2h1.5"/></svg>;
+}
+function GiftIcon(p: { className?: string }) {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" {...p}><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/></svg>;
 }

@@ -7,6 +7,7 @@ import { Suspense } from "react";
 import { RouteProgress, ScrollTop } from "@/components/layout/route-progress";
 import { ForcePasswordChange } from "@/components/account/force-password";
 import { getSettings } from "@/lib/settings";
+import { isDonationUser } from "@/lib/access";
 
 const ANNOUNCE_TONE = {
   info: "border-brand-200 bg-brand-50 text-brand-900",
@@ -29,7 +30,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <div className="app-bg min-h-screen">
       <Suspense fallback={null}><RouteProgress /></Suspense>
-      <Nav user={{ name: user.name, role: user.role, teams: teams.map((t) => t.name) }} initialUnread={unread} />
+      <Nav user={{ name: user.name, role: user.role, teams: teams.map((t) => t.name), donations: isDonationUser(user) }} initialUnread={unread} />
       <div>
         {settings.announcement.active && settings.announcement.text && (
           <div className={`animate-expand border-b px-4 py-2.5 text-center text-sm font-medium no-print ${ANNOUNCE_TONE[settings.announcement.tone]}`}>

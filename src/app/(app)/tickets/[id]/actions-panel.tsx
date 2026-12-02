@@ -31,6 +31,7 @@ type Props = {
   isEmergency: boolean;
   closeCategories: string[];
   isDevice?: boolean;
+  isDonation?: boolean;
   deviceWithPatient?: boolean;
 };
 
@@ -101,7 +102,12 @@ export function TicketActions(p: Props) {
         </Card>
       )}
 
-      {p.perms.canAct && !p.isDevice && (
+      {p.perms.canAct && p.isDonation && (
+        <Card title="بيانات التبرع" icon="🎁">
+          <a href={`/donations/${p.ticketId}/edit`} className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50">✏️ تعديل بيانات التبرع</a>
+        </Card>
+      )}
+      {p.perms.canAct && !p.isDevice && !p.isDonation && (
         <EditCard details={p.details} casesOn={p.casesOn} pending={pending} busy={busy === "edit"}
           onSubmit={(form, close) => run("edit", "تم حفظ التعديلات", () => updateTicketDetails(p.ticketId, form), close)} />
       )}

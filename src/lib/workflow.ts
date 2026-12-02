@@ -1,6 +1,6 @@
 // منطق الـ workflow — دوال صافية من غير داتابيز عشان تتختبر لوحدها (workflow.test.ts)
 
-export type TicketType = "new_case" | "follow_up" | "emergency" | "device_request";
+export type TicketType = "new_case" | "follow_up" | "emergency" | "device_request" | "donation";
 export type TicketSource = "call_center" | "social_media" | "reception" | "clinics";
 export type TriageLevel = "emergency" | "urgent";
 export type ResearchDecision = "accepted" | "rejected";
@@ -11,6 +11,7 @@ export const SLA_MINUTES: Record<TicketType, number> = {
   follow_up: 72 * 60,
   emergency: 30,
   device_request: 0, // من غير مهلة
+  donation: 0, // التبرعات العينية — من غير مهلة
 };
 
 // تذاكر من غير مهلة (طلب جهاز طبي) بتاخد موعد بعيد جدًا بدل null — كده باقي الكود ما يتغيرش
@@ -19,7 +20,7 @@ export const hasSla = (t: { slaDeadline: Date }) => t.slaDeadline.getTime() < NO
 
 // sla: المهل اللي المدير حددها في الإعدادات (لو مش متبعتة بنستخدم الافتراضي)
 export function slaDeadlineFor(type: TicketType, createdAt: Date, sla: Record<TicketType, number> = SLA_MINUTES): Date {
-  if (type === "device_request" || !sla[type]) return NO_SLA_DEADLINE;
+  if (type === "device_request" || type === "donation" || !sla[type]) return NO_SLA_DEADLINE;
   return new Date(createdAt.getTime() + sla[type] * 60_000);
 }
 
@@ -66,7 +67,7 @@ export function minutesLabel(m: number): string {
 }
 
 export function slaLabel(type: TicketType, sla: Record<TicketType, number> = SLA_MINUTES): string {
-  if (type === "device_request" || !sla[type]) return "بدون مهلة";
+  if (type === "device_request" || type === "donation" || !sla[type]) return "بدون مهلة";
   return minutesLabel(sla[type]);
 }
 
@@ -92,6 +93,7 @@ export const TYPE_LABELS: Record<TicketType, string> = {
   follow_up: "متابعة",
   emergency: "طوارئ",
   device_request: "طلب جهاز طبي",
+  donation: "تبرع عيني",
 };
 
 export const TYPE_PREFIX: Record<TicketType, string> = {
@@ -99,6 +101,7 @@ export const TYPE_PREFIX: Record<TicketType, string> = {
   follow_up: "FU",
   emergency: "EM",
   device_request: "DV",
+  donation: "DN",
 };
 
 export const SOURCE_LABELS: Record<TicketSource, string> = {
@@ -140,6 +143,15 @@ export const TEAM = {
   ENGINEERING: "ENGINEERING",
   PROCUREMENT: "PROCUREMENT",
   EMERGENCY_ADMIN: "EMERGENCY_ADMIN",
+  // التبرعات العينية — فرق منفصلة عن المسار الطبي (كودها بيبدأ بـ DON_)
+  DON_SOCIAL: "DON_SOCIAL",
+  DON_CALL_CENTER: "DON_CALL_CENTER",
+  DON_AHBA: "DON_AHBA",
+  DON_DONOR_CARE: "DON_DONOR_CARE",
+  DON_INKIND: "DON_INKIND",
+  DON_SOCIAL_SERVICES: "DON_SOCIAL_SERVICES",
+  DON_IT: "DON_IT",
+  DON_OTHER: "DON_OTHER",
 } as const;
 
 export type SeedTeam = {
@@ -162,6 +174,15 @@ export const DEFAULT_TEAMS: SeedTeam[] = [
   { code: TEAM.RECEPTION, name: "الاستقبال", color: "#059669", description: "مصدر إدخال", isReceiver: false },
   { code: TEAM.CLINICS, name: "العيادات", color: "#0891b2", description: "مصدر إدخال", isReceiver: false },
   { code: TEAM.MERSAL_DECISIONS, name: "قرارات مرسال", color: "#4f46e5", description: "قرارات مرسال", isReceiver: true },
+  // التبرعات العينية: الفرق دي مش ظاهرة في تحويلات التذاكر العادية (isReceiver: false)
+  { code: TEAM.DON_SOCIAL, name: "السوشيال ميديا — تبرعات", color: "#2563eb", description: "مصدر تذاكر التبرعات العينية", isReceiver: false },
+  { code: TEAM.DON_CALL_CENTER, name: "الكول سنتر — تبرعات", color: "#d97706", description: "مصدر تذاكر التبرعات العينية", isReceiver: false },
+  { code: TEAM.DON_AHBA, name: "صفحة أهبة", color: "#db2777", description: "مصدر تذاكر التبرعات العينية", isReceiver: false },
+  { code: TEAM.DON_DONOR_CARE, name: "الدونر كير", color: "#7c3aed", description: "مصدر واستقبال تذاكر التبرعات العينية", isReceiver: false },
+  { code: TEAM.DON_INKIND, name: "إدارة التبرعات العينية", color: "#0f766e", description: "استقبال تذاكر التبرعات العينية", isReceiver: false },
+  { code: TEAM.DON_SOCIAL_SERVICES, name: "الخدمات الاجتماعية", color: "#059669", description: "استقبال تذاكر التبرعات العينية", isReceiver: false },
+  { code: TEAM.DON_IT, name: "IT", color: "#475569", description: "استقبال تذاكر التبرعات العينية", isReceiver: false },
+  { code: TEAM.DON_OTHER, name: "أخرى — تبرعات", color: "#64748b", description: "استقبال تذاكر التبرعات العينية", isReceiver: false },
   { code: TEAM.EMERGENCY_ADMIN, name: "Admin الطوارئ", color: "#9f1239", description: "إبلاغ الحالات بقرار الاستبعاد أو الغلق", isReceiver: false },
   // الأجهزة الطبية
   { code: TEAM.WAREHOUSE, name: "المخزن", color: "#0f766e", description: "صرف واستلام الأجهزة الطبية", isReceiver: false },
@@ -249,8 +270,12 @@ export function mersalDecisionTarget(d: MersalDecision): string {
 }
 
 export function transferTargetsForTicket<T extends TeamLite>(
-  teams: T[], actorTeamIds: string[], isManager: boolean, holderIds: string[],
+  teams: T[], actorTeamIds: string[], isManager: boolean, holderIds: string[], ticketType?: string,
 ): T[] {
+  // تذكرة تبرع عيني بتتحول لفرق استقبال التبرعات بس
+  if (ticketType === "donation") {
+    return teams.filter((t) => t.isActive && !holderIds.includes(t.id) && !!t.code && DONATION_TARGET_CODES.includes(t.code));
+  }
   const research = teams.find((t) => t.code === TEAM.RESEARCH);
   if (!isManager && research && holderIds.includes(research.id) && actorTeamIds.includes(research.id)) {
     return teams.filter((t) => t.isActive && !holderIds.includes(t.id) && !!t.code && RESEARCH_TRANSFER_CODES.includes(t.code));
@@ -321,3 +346,25 @@ export function deviceDecisionOutcome(stage: DeviceStage, decision: "approve" | 
     ? { next: "awaiting_delivery", team: TEAM.WAREHOUSE, close: false }
     : { next: "awaiting_stock", team: TEAM.PROCUREMENT, close: false };
 }
+
+// ─── التبرعات العينية ───────────────────────────────────
+// الفرق اللي بتعمل التذكرة (المصدر) والفرق اللي بتستقبلها
+export const DONATION_SOURCE_CODES: string[] = [TEAM.DON_SOCIAL, TEAM.DON_CALL_CENTER, TEAM.DON_AHBA, TEAM.DON_DONOR_CARE];
+export const DONATION_TARGET_CODES: string[] = [TEAM.DON_INKIND, TEAM.DON_DONOR_CARE, TEAM.DON_SOCIAL_SERVICES, TEAM.DON_IT, TEAM.DON_OTHER];
+export const isDonationTeamCode = (code: string | null | undefined) => !!code && code.startsWith("DON_");
+// مصدر التذكرة العام (عمود source الإجباري) لكل فريق مصدر — المصدر الحقيقي متسجل في Donation.sourceCode
+export const DONATION_SOURCE_MAP: Record<string, TicketSource> = {
+  DON_SOCIAL: "social_media", DON_AHBA: "social_media", DON_CALL_CENTER: "call_center", DON_DONOR_CARE: "call_center",
+};
+export const DONOR_TYPES = ["فرد", "شركة"] as const;
+export const DONATION_TYPE_SUGGESTIONS = ["ملابس", "أدوية", "أجهزة طبية", "مستلزمات طبية", "أغذية", "أثاث", "أجهزة كهربائية", "كتب وأدوات مدرسية", "ألعاب", "أخرى"];
+export const DONATION_CLOSE_CATEGORIES = [
+  "تم استلام التبرع",
+  "تم توجيه التبرع للجهة المطلوبة",
+  "تم التنسيق مع المتبرع",
+  "التبرع غير مطابق للاحتياج",
+  "المتبرع اعتذر",
+  "تعذر التواصل مع المتبرع",
+  "مكررة",
+  "أخرى",
+];

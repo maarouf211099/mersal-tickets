@@ -18,7 +18,7 @@ export default async function DashboardPage() {
   if (!s) redirect("/login");
   const { user } = s;
   // غير المدير: الأرقام والقوائم على اللي عند فريقه دلوقتي بس
-  const scope: Prisma.TicketWhereInput = { AND: [ticketScope(user), teamHoldScope(user)] };
+  const scope: Prisma.TicketWhereInput = { AND: [ticketScope(user), teamHoldScope(user), { type: { not: "donation" } }] };
   const mgr = !isRestricted(user); // كل الناس ماعدا الأبحاث والقرارات بيشوفوا الصورة كاملة
   const now = new Date();
   const startOfDay = new Date(now);
@@ -182,6 +182,7 @@ const TYPE_STYLE: Record<TicketType, { icon: string; tile: string; bar: string; 
   new_case: { icon: "🆕", tile: "bg-violet-50", bar: "bg-violet-500", border: "border-t-violet-500" },
   follow_up: { icon: "📋", tile: "bg-brand-50", bar: "bg-brand-500", border: "border-t-brand-500" },
   device_request: { icon: "🩺", tile: "bg-sky-50", bar: "bg-sky-500", border: "border-t-sky-500" },
+  donation: { icon: "🎁", tile: "bg-rose-50", bar: "bg-rose-500", border: "border-t-rose-500" },
 };
 
 const TONES = {

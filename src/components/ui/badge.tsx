@@ -14,8 +14,9 @@ const typeMap: Record<TicketType, string> = {
   follow_up: "bg-brand-50 text-brand-700 border border-brand-200",
   emergency: "bg-red-50 text-red-700 border border-red-200 font-semibold",
   device_request: "bg-sky-50 text-sky-700 border border-sky-200",
+  donation: "bg-rose-50 text-rose-700 border border-rose-200",
 };
-const typeIcon: Record<TicketType, string> = { new_case: "🆕", follow_up: "📋", emergency: "🚨", device_request: "🩺" };
+const typeIcon: Record<TicketType, string> = { new_case: "🆕", follow_up: "📋", emergency: "🚨", device_request: "🩺", donation: "🎁" };
 
 export function StatusBadge({ status }: { status: "pending" | "closed" }) {
   return status === "pending"

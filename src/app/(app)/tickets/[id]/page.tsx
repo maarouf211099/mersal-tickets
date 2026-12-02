@@ -33,6 +33,9 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
   const { ticket, perms, user } = view;
 
   const holders = ticket.teams.filter((t) => t.access === "holder");
+  // تذكرة تبرع عيني: بياناتها في جدول Donation
+  const don = ticket.type === "donation" ? await prisma.donation.findUnique({ where: { ticketId: ticket.id } }) : null;
+  const donSource = don ? await prisma.team.findUnique({ where: { code: don.sourceCode }, select: { name: true } }) : null;
   const [allTeams, people] = await Promise.all([
     prisma.team.findMany({ orderBy: { name: "asc" } }),
     // كل المستخدمين بيشوفوا التيكت — للمنشن، والإسناد بيتفلتر تحت على التيم اللي ماسكها
@@ -44,7 +47,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
       orderBy: { fullName: "asc" },
     }),
   ]);
-  const targets = transferTargetsForTicket(allTeams, user.teamIds, isManager(user), holders.map((h) => h.teamId));
+  const targets = transferTargetsForTicket(allTeams, user.teamIds, isManager(user), holders.map((h) => h.teamId), ticket.type);
   const holderIds = new Set(holders.map((h) => h.teamId));
   const assignable = people.filter((p) => p.role !== "viewer" && p.teams.some((t) => holderIds.has(t.teamId)));
 
@@ -163,6 +166,18 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
             <Info label="المسؤول">{ticket.assignedTo ? displayName(ticket.assignedTo.fullName) : "—"}</Info>
           </div>
 
+{don ? (
+          <div className="grid grid-cols-2 gap-3 text-sm md:grid-cols-3">
+            <Info label="رقم الهاتف" mono><Phone n={ticket.phone1} /></Info>
+            <Info label="رقم الواتساب" mono>{don.whatsapp
+              ? <a href={`https://wa.me/${don.whatsapp.replace(/\D/g, "").replace(/^0/, "20")}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-emerald-700 hover:underline">{don.whatsapp} 💬</a>
+              : "—"}</Info>
+            <Info label="نوع المتبرع">{don.donorType === "شركة" ? "🏢 شركة" : "👤 فرد"}</Info>
+            <Info label="نوع التبرع"><span className="font-semibold text-rose-800">{don.donationType}</span></Info>
+            <Info label="موجّه لمين">{don.directedTo}</Info>
+            <Info label="مصدر التذكرة">{donSource?.name ?? don.sourceCode}</Info>
+          </div>
+          ) : (
           <div className="grid grid-cols-2 gap-3 text-sm md:grid-cols-3">
             <Info label="الهاتف الأول" mono><Phone n={ticket.phone1} /></Info>
             <Info label="الهاتف الثاني" mono>{ticket.phone2 ? <Phone n={ticket.phone2} /> : "—"}</Info>
@@ -197,10 +212,11 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
             {ticket.mersalDecision && ticket.decisionSource === "cases" && <Info label="مصدر القرار">🗂️ سيستم الحالات</Info>}
             {ticket.researchRequestType && <Info label="نوع طلب الأبحاث">{ticket.researchRequestType}</Info>}
           </div>
+          )}
 
           {ticket.description && (
             <div className="mt-4">
-              <div className="mb-1 text-xs font-medium text-slate-500">تفاصيل الحالة</div>
+              <div className="mb-1 text-xs font-medium text-slate-500">{don ? "ملاحظات" : "تفاصيل الحالة"}</div>
               <p className="rounded-lg bg-slate-50 p-3 text-sm leading-relaxed text-slate-800"><RichText text={ticket.description} /></p>
             </div>
           )}
@@ -380,7 +396,8 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
           assignable={assignable.map((p) => ({ id: p.id, fullName: p.fullName }))}
           assignedToId={ticket.assignedToId}
           isEmergency={ticket.type === "emergency"}
-          closeCategories={settings.closeCategories}
+          closeCategories={don ? settings.donationCloseCategories : settings.closeCategories}
+          isDonation={!!don}
           details={{
             age: ticket.age, gender: ticket.gender, location: ticket.location,
             beneficiaryName: ticket.beneficiaryName, phone1: ticket.phone1, phone2: ticket.phone2,
@@ -398,12 +415,14 @@ const TYPE_BAND: Record<string, string> = {
   new_case: "bg-gradient-to-l from-violet-500 to-fuchsia-400",
   follow_up: "bg-gradient-to-l from-brand-600 to-brand-400",
   device_request: "bg-gradient-to-l from-sky-500 to-cyan-400",
+  donation: "bg-gradient-to-l from-rose-500 to-pink-400",
 };
 const TYPE_AVATAR: Record<string, string> = {
   emergency: "bg-gradient-to-br from-red-500 to-rose-600",
   new_case: "bg-gradient-to-br from-violet-500 to-violet-700",
   follow_up: "bg-gradient-to-br from-brand-500 to-brand-700",
   device_request: "bg-gradient-to-br from-sky-500 to-sky-700",
+  donation: "bg-gradient-to-br from-rose-500 to-rose-700",
 };
 
 function SectionTitle({ icon, title, count }: { icon: string; title: string; count?: number }) {

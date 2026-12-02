@@ -26,6 +26,7 @@ enum TicketType {
   follow_up // فولو اب — 72 ساعة
   emergency // طوارئ — 30 دقيقة
   device_request // طلب جهاز طبي — من غير مهلة
+  donation // تبرع عيني — من غير مهلة
 }
 
 // حالة الجهاز الطبي في المخزون
@@ -228,6 +229,7 @@ model Ticket {
   notifications     Notification[]
   ambulanceRequests AmbulanceRequest[]
   deviceRequest     DeviceRequest?
+  donation          Donation?
   devicesWith       Device[]           @relation("DeviceCurrentTicket")
   deviceEvents      DeviceEvent[]
 
@@ -531,4 +533,20 @@ model ApprovalCounter {
   category  ApprovalCategory @id
   year      Int
   lastValue Int
+}
+
+// بيانات تذكرة التبرع العيني (الاسم ورقم الهاتف في Ticket نفسها: beneficiaryName / phone1)
+model Donation {
+  id           String   @id @default(cuid())
+  ticketId     String   @unique
+  ticket       Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  whatsapp     String?
+  donationType String
+  directedTo   String
+  donorType    String // فرد / شركة
+  sourceCode   String // كود الفريق المصدر (DON_SOCIAL / DON_CALL_CENTER / DON_AHBA / DON_DONOR_CARE)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([sourceCode])
 }

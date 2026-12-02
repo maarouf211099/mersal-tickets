@@ -1,7 +1,7 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import type { SessionUser } from "./auth";
-import { TEAM } from "./workflow";
+import { TEAM, isDonationTeamCode } from "./workflow";
 
 export const isManager = (u: Pick<SessionUser, "role">) => u.role === "manager";
 
@@ -11,11 +11,23 @@ const RESTRICTED_TEAMS: string[] = [TEAM.RESEARCH, TEAM.MERSAL_DECISIONS];
 export const isRestricted = (u: Pick<SessionUser, "role" | "teamCodes" | "teamIds">) => {
   if (isManager(u)) return false;
   const restricted = u.teamCodes.filter((c) => RESTRICTED_TEAMS.includes(c)).length;
-  return restricted > 0 && restricted === u.teamIds.length;
+  // فرق التبرعات العينية ما بتفكّش تقييد الأبحاث/القرارات على التذاكر الطبية
+  const medicalTeams = u.teamIds.length - u.teamCodes.filter((c) => isDonationTeamCode(c)).length;
+  return restricted > 0 && restricted === medicalTeams;
 };
+
+// التبرعات العينية: بتظهر لأعضاء فرق التبرعات (المصدر والاستقبال) وللمدير بس
+export const isDonationUser = (u: Pick<SessionUser, "role" | "teamCodes">) =>
+  isManager(u) || u.teamCodes.some((c) => isDonationTeamCode(c));
 
 // للأبحاث والقرارات: اللي عند فريقهم دلوقتي أو مرّت عليه قبل كده + اللي المستخدم عملها أو مسندة له
 export function ticketScope(u: SessionUser): Prisma.TicketWhereInput {
+  const base = medicalScope(u);
+  if (isDonationUser(u)) return base;
+  return { AND: [base, { type: { not: "donation" } }] };
+}
+
+function medicalScope(u: SessionUser): Prisma.TicketWhereInput {
   if (!isRestricted(u)) return {};
   return {
     OR: [
@@ -51,8 +63,10 @@ export function ticketPermissions(u: SessionUser, t: TicketForAccess) {
   const manager = isManager(u);
   const holders = t.teams.filter((x) => x.access === "holder");
   const holderCodes = holders.map((h) => h.team.code);
-  const canView = !isRestricted(u) || t.createdById === u.id || (!!t.assignedToId && t.assignedToId === u.id)
-    || t.teams.some((x) => u.teamIds.includes(x.teamId)) || (t.teamVisits ?? []).some((x) => u.teamIds.includes(x.teamId));
+  const canView = t.type === "donation"
+    ? isDonationUser(u)
+    : !isRestricted(u) || t.createdById === u.id || (!!t.assignedToId && t.assignedToId === u.id)
+      || t.teams.some((x) => u.teamIds.includes(x.teamId)) || (t.teamVisits ?? []).some((x) => u.teamIds.includes(x.teamId));
   const pending = t.status === "pending";
   const writer = u.role !== "viewer";
   // أي مستخدم (غير المشاهد) يقدر يتصرف في أي تيكت مفتوحة — وكل تصرف بيتسجل في السجل باسمه

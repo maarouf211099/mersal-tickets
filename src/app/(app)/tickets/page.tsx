@@ -164,7 +164,7 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
         <input type="hidden" name="status" value={curStatus} />
         <Select name="type" defaultValue={f.type ?? ""}>
           <option value="">جميع الأنواع</option>
-          {Object.entries(TYPE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          {Object.entries(TYPE_LABELS).filter(([k]) => k !== "donation").map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </Select>
         <Select name="source" defaultValue={f.source ?? ""}>
           <option value="">جميع المصادر</option>
@@ -369,6 +369,7 @@ const TYPE_STRIPE: Record<TicketType, string> = {
   new_case: "border-r-violet-400",
   follow_up: "border-r-brand-400",
   device_request: "border-r-sky-400",
+  donation: "border-r-rose-400",
 };
 
 const SORT_FIELDS = {

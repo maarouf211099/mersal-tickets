@@ -314,7 +314,7 @@ export async function transferTicket(ticketId: string, targetTeamId: string, not
 
     const holders = ticket.teams.filter((t) => t.access === "holder");
     const allTeams = await prisma.team.findMany();
-    const target = transferTargetsForTicket(allTeams, user.teamIds, isManager(user), holders.map((h) => h.teamId))
+    const target = transferTargetsForTicket(allTeams, user.teamIds, isManager(user), holders.map((h) => h.teamId), ticket.type)
       .find((t) => t.id === targetTeamId);
     if (!target) return { ok: false, error: "لا يُسمح لك بالتحويل إلى هذا الفريق" };
     const toResearch = target.code === TEAM.RESEARCH;
@@ -494,7 +494,9 @@ export async function closeTicket(ticketId: string, category: string, reason: st
     const user = await requireUser();
     const { ticket, perms } = await loadWithPerms(user, ticketId);
     if (!perms.canClose) return { ok: false, error: "غير مصرح" };
-    if (!(await getSettings()).closeCategories.includes(category)) return { ok: false, error: "يُرجى اختيار سبب إغلاق التذكرة من القائمة" };
+    const st = await getSettings();
+    const allowed = ticket.type === "donation" ? st.donationCloseCategories : st.closeCategories;
+    if (!allowed.includes(category)) return { ok: false, error: "يُرجى اختيار سبب إغلاق التذكرة من القائمة" };
     if (ticket.type === "device_request") {
       const dr = await prisma.deviceRequest.findUnique({ where: { ticketId } });
       if (dr?.stage === "with_patient") return { ok: false, error: "الجهاز مع المريض — المخزن يستلمه الأول (التذكرة بتتقفل لوحدها مع الاستلام)" };
