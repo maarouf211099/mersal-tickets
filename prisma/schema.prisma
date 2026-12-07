@@ -220,6 +220,11 @@ model Ticket {
   mersalDecidedAt     DateTime?
   mersalDecidedById   String?
   mersalDecidedBy     User?             @relation("MersalDecisions", fields: [mersalDecidedById], references: [id], onDelete: SetNull)
+  // موافقة مبدئية من قرارات مرسال: التذكرة بتكمل لطبيب المتابعة عادي، وبتفضل «في انتظار قرار طوارئ» في سيستم الحالات
+  // لحد القرار النهائي (mersalDecision فاضي لحد ساعتها). mersalPrelimBy = اسم صاحب الموافقة (نص)
+  mersalPrelimText    String?
+  mersalPrelimAt      DateTime?
+  mersalPrelimBy      String?
 
   teams             TicketTeam[]
   teamVisits        TicketTeamVisit[]

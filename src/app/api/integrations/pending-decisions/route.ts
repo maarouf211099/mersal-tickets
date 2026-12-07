@@ -21,7 +21,7 @@ export async function GET(req: Request) {
   const team = await prisma.team.findUnique({ where: { code: TEAM.MERSAL_DECISIONS }, select: { id: true } });
   if (!team) return Response.json({ ok: true, members: [], items: [], withoutCode: 0 });
 
-  const [rows, members] = await Promise.all([
+  const [rows, members, prelim] = await Promise.all([
     prisma.ticketTeam.findMany({
       where: { teamId: team.id, access: "holder", ticket: { status: "pending", type: { not: "device_request" } } },
       orderBy: { addedAt: "asc" },
@@ -35,11 +35,24 @@ export async function GET(req: Request) {
       where: { isActive: true, teams: { some: { teamId: team.id } } },
       select: { username: true },
     }),
+    // موافقة مبدئية ولسه من غير قرار نهائي — كملت لطبيب المتابعة بس لسه مستنية القرار
+    prisma.ticket.findMany({
+      where: { status: "pending", type: { not: "device_request" }, mersalPrelimAt: { not: null }, mersalDecision: null },
+      orderBy: { mersalPrelimAt: "asc" },
+      take: 300,
+      select: { ticketNumber: true, caseCode: true, beneficiaryName: true, type: true, researchRequestType: true, researchDecision: true,
+                mersalPrelimAt: true, mersalPrelimText: true, mersalPrelimBy: true },
+    }),
   ]);
 
   // التذاكر اللي من غير كود حالة (فاضي أو «لا يوجد» أو «-») بتيجي برضه بـ noCode — سيستم الحالات بيكتب القرار
   // عليها برقم التذكرة بدل ما يفتح ملف حالة
-  const items = rows
+  type Item = {
+    code: string; noCode: boolean; name: string; ticketNumber: string; type: string;
+    researchType: string | null; researchAccepted: boolean; since: string;
+    preliminary: boolean; prelimText?: string; prelimBy?: string;
+  };
+  const items: Item[] = rows
     .map((r) => {
       const code = normalizeDigits(r.ticket.caseCode ?? "").replace(/\D/g, "");
       return { r, code };
@@ -53,7 +66,19 @@ export async function GET(req: Request) {
       researchType: r.ticket.researchRequestType,
       researchAccepted: r.ticket.researchDecision === "accepted",
       since: r.addedAt.toISOString(),
+      preliminary: false,
     }));
+  const seen = new Set(items.map((x) => x.ticketNumber));
+  for (const t of prelim) {
+    if (seen.has(t.ticketNumber)) continue;
+    const code = normalizeDigits(t.caseCode ?? "").replace(/\D/g, "");
+    items.push({
+      code, noCode: !code, name: t.beneficiaryName, ticketNumber: t.ticketNumber, type: TYPE_LABELS[t.type],
+      researchType: t.researchRequestType, researchAccepted: t.researchDecision === "accepted",
+      since: (t.mersalPrelimAt ?? new Date()).toISOString(),
+      preliminary: true, prelimText: t.mersalPrelimText ?? "", prelimBy: t.mersalPrelimBy ?? "",
+    });
+  }
   return Response.json({
     ok: true,
     members: members.map((m) => m.username.toLowerCase()),

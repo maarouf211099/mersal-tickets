@@ -82,18 +82,35 @@ export async function applyMersalDecision(
   const now = new Date();
   const newDeadline = slaDeadlineAfterTransfer(ticket.type as never, target.code, now);
 
+  // التذكرة يا عند قرارات مرسال (العادي)، يا كملت بموافقة مبدئية (مثلاً عند طبيب المتابعة) ومستنية القرار النهائي
+  const holders = (await prisma.ticketTeam.findMany({ where: { ticketId: ticket.id, access: "holder" }, select: { teamId: true } })).map((h) => h.teamId);
+  const atDecisions = holders.includes(decisions.id);
+  // القرار النهائي بعد موافقة مبدئية والتذكرة أصلاً عند الفريق اللي القرار بيوديها له (تكفل وهي عند طبيب المتابعة):
+  // بيتسجل عليها من غير ما تتحرك ولا يتلغي استلامها — الشغل بيكمل عادي
+  const stay = !atDecisions && holders.includes(target.id);
+  const decisionData = {
+    mersalDecision: d.decision, mersalDecidedAt: now, mersalDecidedById: actor.userId,
+    sponsorAmount: d.share === "without" ? NO_SHARE_AMOUNT : (d.amount || null), sponsorRate: d.rate || null, decisionDuration: d.duration || null,
+    decisionCommittee: d.committee || null, decisionSource: opts.source,
+  };
+
   await prisma.$transaction(async (tx) => {
-    await tx.ticketTeam.deleteMany({ where: { ticketId: ticket.id, teamId: decisions.id } });
-    await tx.ticketTeam.upsert({
-      where: { ticketId_teamId: { ticketId: ticket.id, teamId: target.id } },
-      update: { access: "holder" }, create: { ticketId: ticket.id, teamId: target.id, access: "holder" },
-    });
+    if (atDecisions) {
+      await tx.ticketTeam.deleteMany({ where: { ticketId: ticket.id, teamId: decisions.id } });
+    } else if (!stay) {
+      // بعد موافقة مبدئية (استبعاد / غلق): الفرق اللي ماسكاها دلوقتي تبقى متابعة بس، وهي تروح لـ Admin الطوارئ
+      await tx.ticketTeam.updateMany({ where: { ticketId: ticket.id, access: "holder" }, data: { access: "observer" } });
+    }
+    if (!stay) {
+      await tx.ticketTeam.upsert({
+        where: { ticketId_teamId: { ticketId: ticket.id, teamId: target.id } },
+        update: { access: "holder" }, create: { ticketId: ticket.id, teamId: target.id, access: "holder" },
+      });
+    }
     await tx.ticket.update({
       where: { id: ticket.id },
-      data: {
-        mersalDecision: d.decision, mersalDecidedAt: now, mersalDecidedById: actor.userId,
-        sponsorAmount: d.share === "without" ? NO_SHARE_AMOUNT : (d.amount || null), sponsorRate: d.rate || null, decisionDuration: d.duration || null,
-        decisionCommittee: d.committee || null, decisionSource: opts.source,
+      data: stay ? decisionData : {
+        ...decisionData,
         receivedAt: null, receivedById: null, assignedToId: null,
         ...(newDeadline && { slaDeadline: newDeadline, slaBreachNotifiedAt: null }),
       },
@@ -104,6 +121,7 @@ export async function applyMersalDecision(
         ticketId: ticket.id, actorId: actor.userId, action: "mersal_decision",
         metadata: {
           decision: d.decision, label, to: target.name, comment: d.text || null, source: opts.source,
+          ...(!atDecisions && { afterPreliminary: true }),
           ...(opts.source === "cases" && { by: actor.name }),
           ...(d.amount && { amount: d.amount, rate: d.rate, duration: d.duration }),
           ...(d.share && { share: d.share }),
@@ -134,7 +152,9 @@ export async function applyMersalDecision(
   await notify({
     userIds: await teamMemberIds([target.id], actor.userId ?? undefined),
     ticketId: ticket.id, type: "transfer",
-    title: d.decision === "sponsor" && d.share === "without"
+    title: stay
+      ? `✅ القرار النهائي بعد الموافقة المبدئية: ${label} — ${ticket.ticketNumber}`
+      : d.decision === "sponsor" && d.share === "without"
       ? `✅ قرار مرسال: تكفل دون مشاركة — ${ticket.ticketNumber} عند طبيب المتابعة`
       : d.decision === "sponsor"
       ? `✅ قرار مرسال: تكفل (${d.amount} — ${d.rate}) — ${ticket.ticketNumber} عند طبيب المتابعة`
@@ -142,4 +162,51 @@ export async function applyMersalDecision(
     body: d.text || undefined,
   });
   return { warning };
+}
+
+// ─── موافقة مبدئية (من سيستم الحالات) ───────────────────────────────────
+// التذكرة بتطلع من قرارات مرسال لطبيب المتابعة وتكمل عادي، والموافقة بتتسجل عليها (نص + مين + إمتى).
+// mersalDecision بيفضل فاضي، فهي بتفضل في «في انتظار قرار طوارئ» في سيستم الحالات لحد القرار النهائي —
+// وأول ما القرار يتكتب هناك بيتنفّذ على التذكرة على طول (applyMersalDecision) مهما كانت فين.
+export async function applyPreliminaryApproval(
+  ticket: TicketLite, text: string,
+  actor: { userId: string | null; name: string },
+): Promise<void> {
+  const target = await prisma.team.findUnique({ where: { code: TEAM.FOLLOWUP_DOCTOR } });
+  const decisions = await prisma.team.findUnique({ where: { code: TEAM.MERSAL_DECISIONS } });
+  if (!target || !decisions) throw new Error("فرق قرارات مرسال / طبيب المتابعة غير معرَّفة — راجع صفحة الفرق");
+  const authorId = actor.userId
+    ?? (await prisma.user.findFirst({ where: { role: "manager", isActive: true }, orderBy: { createdAt: "asc" }, select: { id: true } }))?.id;
+  if (!authorId) throw new Error("مفيش مدير في نظام التذاكر يتسجل باسمه القرار");
+
+  const now = new Date();
+  const newDeadline = slaDeadlineAfterTransfer(ticket.type as never, target.code, now);
+  const body = `✅ موافقة مبدئية من قرارات مرسال\n${text}\n(التذكرة كملت لطبيب المتابعة — القرار النهائي هيتسجل هنا أول ما يتكتب)\n— من سيستم الحالات بواسطة ${actor.name}`;
+
+  await prisma.$transaction(async (tx) => {
+    await tx.ticketTeam.deleteMany({ where: { ticketId: ticket.id, teamId: decisions.id } });
+    await tx.ticketTeam.upsert({
+      where: { ticketId_teamId: { ticketId: ticket.id, teamId: target.id } },
+      update: { access: "holder" }, create: { ticketId: ticket.id, teamId: target.id, access: "holder" },
+    });
+    await tx.ticket.update({
+      where: { id: ticket.id },
+      data: {
+        mersalPrelimText: text, mersalPrelimAt: now, mersalPrelimBy: actor.name,
+        receivedAt: null, receivedById: null, assignedToId: null,
+        ...(newDeadline && { slaDeadline: newDeadline, slaBreachNotifiedAt: null }),
+      },
+    });
+    await tx.ticketComment.create({ data: { ticketId: ticket.id, authorId, kind: "note", body } });
+    await tx.ticketEvent.create({
+      data: { ticketId: ticket.id, actorId: actor.userId, action: "mersal_preliminary", metadata: { to: target.name, comment: text, source: "cases", by: actor.name } },
+    });
+  });
+
+  await notify({
+    userIds: await teamMemberIds([target.id], actor.userId ?? undefined),
+    ticketId: ticket.id, type: "transfer",
+    title: `✅ موافقة مبدئية من قرارات مرسال — ${ticket.ticketNumber} عند طبيب المتابعة (القرار النهائي لسه)`,
+    body: text,
+  });
 }

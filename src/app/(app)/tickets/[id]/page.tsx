@@ -199,9 +199,19 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
                 {ticket.researchDecidedBy && <span className="text-xs text-slate-400"> — {displayName(ticket.researchDecidedBy.fullName)}</span>}
               </Info>
             )}
+            {ticket.mersalPrelimAt && (
+              <Info label="موافقة مبدئية">
+                <span className="font-bold text-amber-700">✅ موافقة مبدئية{!ticket.mersalDecision && " — مستنية القرار النهائي"}</span>
+                {ticket.mersalPrelimBy && <span className="text-xs text-slate-400"> — {ticket.mersalPrelimBy}</span>}
+                {ticket.mersalPrelimText && <span className="block text-xs text-slate-500 whitespace-pre-line">{ticket.mersalPrelimText}</span>}
+              </Info>
+            )}
             {ticket.mersalDecision && (
               <Info label="قرار مرسال">
-                {{ sponsor: "🤝 تكفل", exclude: "🚫 استبعاد", close: "🔒 غلق" }[ticket.mersalDecision] ?? ticket.mersalDecision}
+                {/* التكفل أخضر والاستبعاد أحمر */}
+                <span className={ticket.mersalDecision === "sponsor" ? "font-bold text-emerald-700" : ticket.mersalDecision === "exclude" ? "font-bold text-red-700" : "font-bold text-slate-600"}>
+                  {{ sponsor: "🤝 تكفل", exclude: "🚫 استبعاد", close: "🔒 غلق" }[ticket.mersalDecision] ?? ticket.mersalDecision}
+                </span>
                 {ticket.mersalDecidedBy && <span className="text-xs text-slate-400"> — {displayName(ticket.mersalDecidedBy.fullName)}</span>}
               </Info>
             )}
@@ -470,6 +480,7 @@ const EVENT_DOT: Record<string, string> = {
   triaged: "bg-pink-500",
   research_accepted: "bg-emerald-500",
   research_rejected: "bg-red-500",
+  mersal_preliminary: "bg-amber-500",
   closed: "bg-slate-500",
   reopened: "bg-amber-500",
   sla_breached: "bg-red-600",
