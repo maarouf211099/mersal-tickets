@@ -210,8 +210,8 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
               className={`card block border-r-4 p-4 transition active:scale-[0.99] ${TYPE_STRIPE[t.type]}`}>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
+                  {t.caseCode && <div className="font-mono text-[15px] font-extrabold leading-tight text-ink-900" dir="ltr" style={{ textAlign: "right" }}>#{t.caseCode}</div>}
                   <div className="truncate font-semibold text-slate-900">{t.beneficiaryName}</div>
-                  {t.caseCode && <div className="font-mono text-xs font-semibold text-ink-700" dir="ltr" style={{ textAlign: "right" }}>#{t.caseCode}</div>}
                   <div className="font-mono text-xs text-slate-400">
                     {t.ticketNumber}{t._count.comments > 0 && ` · 💬${t._count.comments}`}{t._count.attachments > 0 && ` · 📎${t._count.attachments}`}
                   </div>
@@ -268,8 +268,8 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
                   </td>
                 )}
                 <td className={canBulk ? "" : `border-r-4 ${TYPE_STRIPE[t.type]}`}>
+                  {t.caseCode && <div className="font-mono text-[15px] font-extrabold leading-tight text-ink-900" dir="ltr" style={{ textAlign: "right" }}>#{t.caseCode}</div>}
                   <Link href={`/tickets/${t.id}`} className="font-medium text-brand-700 after:absolute after:inset-0 group-hover:underline">{t.beneficiaryName}</Link>
-                  {t.caseCode && <div className="font-mono text-xs font-semibold text-ink-700" dir="ltr" style={{ textAlign: "right" }}>#{t.caseCode}</div>}
                   <div className="font-mono text-xs text-slate-400">
                     {t.ticketNumber}{t._count.attachments > 0 && ` · 📎${t._count.attachments}`}{t._count.comments > 0 && ` · 💬${t._count.comments}`}
                   </div>

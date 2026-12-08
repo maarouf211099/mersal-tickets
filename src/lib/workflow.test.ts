@@ -43,17 +43,20 @@ test("hotline doctor is only offered to the emergency hotline team", () => {
   assert.ok(ids(transferTargets(teams, [], true)).includes("HD"));
 });
 
-test("research team holding a ticket can only send it back to hotline doctor or to Mersal decisions", () => {
+test("research team holding a ticket can send it to hotline doctor, Mersal decisions or back to the emergency hotline", () => {
   const real = [
     team("r", { code: TEAM.RESEARCH }), team("hd", { code: TEAM.HOTLINE_DOCTOR, transferOnlyFromId: "eh" }),
     team("dec", { code: TEAM.MERSAL_DECISIONS, isReceiver: true }), team("eh", { code: TEAM.EMERGENCY_HOTLINE, isReceiver: true }),
     team("reg", { code: TEAM.REGISTRATION, isReceiver: true }),
   ];
-  assert.deepEqual(ids(transferTargetsForTicket(real, ["r"], false, ["r"])).sort(), ["dec", "hd"]);
+  assert.deepEqual(ids(transferTargetsForTicket(real, ["r"], false, ["r"])).sort(), ["dec", "eh", "hd"]);
   // مش من الأبحاث، أو التذكرة مش عند الأبحاث، أو مدير → القواعد العادية
   assert.deepEqual(ids(transferTargetsForTicket(real, ["reg"], false, ["r"])).sort(), ["dec", "eh", "reg"]);
   assert.deepEqual(ids(transferTargetsForTicket(real, ["r"], false, ["eh"])).sort(), ["dec", "reg"]);
   assert.ok(ids(transferTargetsForTicket(real, ["r"], true, ["r"])).includes("reg"));
+  // رجعت للطوارئ من الأبحاث: الطوارئ تقدر ترجّعها للأبحاث (عدّت عليها قبل كده) — ومن غير ما تعدّي عليها لأ
+  assert.ok(ids(transferTargetsForTicket(real, ["eh"], false, ["eh"], "emergency", ["r", "eh"])).includes("r"));
+  assert.ok(!ids(transferTargetsForTicket(real, ["eh"], false, ["eh"], "emergency", ["eh"])).includes("r"));
 });
 
 test("triage routing", () => {

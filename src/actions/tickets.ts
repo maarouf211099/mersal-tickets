@@ -314,7 +314,7 @@ export async function transferTicket(ticketId: string, targetTeamId: string, not
 
     const holders = ticket.teams.filter((t) => t.access === "holder");
     const allTeams = await prisma.team.findMany();
-    const target = transferTargetsForTicket(allTeams, user.teamIds, isManager(user), holders.map((h) => h.teamId), ticket.type)
+    const target = transferTargetsForTicket(allTeams, user.teamIds, isManager(user), holders.map((h) => h.teamId), ticket.type, ticket.teamVisits.map((v) => v.teamId))
       .find((t) => t.id === targetTeamId);
     if (!target) return { ok: false, error: "لا يُسمح لك بالتحويل إلى هذا الفريق" };
     const toResearch = target.code === TEAM.RESEARCH;
@@ -350,7 +350,8 @@ export async function transferTicket(ticketId: string, targetTeamId: string, not
         where: { id: ticketId },
         data: {
           assignedToId: null, receivedAt: null, receivedById: null, ...medicalReset,
-          ...(toResearch && { researchRequestType: rType }),
+          // رايحة للأبحاث: قرارها يبقى «في الانتظار» (كارت القبول/الرفض في التذكرة) ونوع الطلب يتسجل
+          ...(toResearch && { researchRequestType: rType, researchDecision: "pending" }),
           ...(newDeadline && { slaDeadline: newDeadline, slaBreachNotifiedAt: null }),
         },
       }),

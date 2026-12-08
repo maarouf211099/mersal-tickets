@@ -47,7 +47,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
       orderBy: { fullName: "asc" },
     }),
   ]);
-  const targets = transferTargetsForTicket(allTeams, user.teamIds, isManager(user), holders.map((h) => h.teamId), ticket.type);
+  const targets = transferTargetsForTicket(allTeams, user.teamIds, isManager(user), holders.map((h) => h.teamId), ticket.type, ticket.teamVisits.map((v) => v.teamId));
   const holderIds = new Set(holders.map((h) => h.teamId));
   const assignable = people.filter((p) => p.role !== "viewer" && p.teams.some((t) => holderIds.has(t.teamId)));
 

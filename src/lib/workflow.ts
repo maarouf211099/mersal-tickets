@@ -253,7 +253,8 @@ export function identityError(nationality: string, nationalId: string, _unhcrNum
 }
 
 // فريق الأبحاث: والتذكرة عنده، يقدر يرجّعها لطبيب الخط الساخن أو يحوّلها لقرارات مرسال بس
-export const RESEARCH_TRANSFER_CODES: string[] = [TEAM.HOTLINE_DOCTOR, TEAM.MERSAL_DECISIONS];
+// وخط طوارئ مرسال: لو الكومنت سيستم ناقص مثلًا، الأبحاث ترجّعها لهم يكملوه ويبعتوها تاني
+export const RESEARCH_TRANSFER_CODES: string[] = [TEAM.HOTLINE_DOCTOR, TEAM.MERSAL_DECISIONS, TEAM.EMERGENCY_HOTLINE];
 // قرارات مرسال بتحوّل للفرق دي بس (والقرار نفسه بزراير تكفل / استبعاد / غلق)
 export const DECISIONS_TRANSFER_CODES: string[] = [TEAM.RESEARCH, TEAM.FOLLOWUP_DOCTOR, TEAM.HOTLINE_DOCTOR];
 
@@ -270,7 +271,7 @@ export function mersalDecisionTarget(d: MersalDecision): string {
 }
 
 export function transferTargetsForTicket<T extends TeamLite>(
-  teams: T[], actorTeamIds: string[], isManager: boolean, holderIds: string[], ticketType?: string,
+  teams: T[], actorTeamIds: string[], isManager: boolean, holderIds: string[], ticketType?: string, visitedIds: string[] = [],
 ): T[] {
   // تذكرة تبرع عيني بتتحول لفرق استقبال التبرعات بس
   if (ticketType === "donation") {
@@ -289,7 +290,12 @@ export function transferTargetsForTicket<T extends TeamLite>(
     const normal = transferTargets(teams, otherTeams, false, holderIds);
     return [...limited, ...normal.filter((t) => !limited.some((l) => l.id === t.id))];
   }
-  return transferTargets(teams, actorTeamIds, isManager, holderIds);
+  const out = transferTargets(teams, actorTeamIds, isManager, holderIds);
+  // التذكرة عدّت على الأبحاث قبل كده (ورجعت مثلًا للطوارئ تكمّل الكومنت): اللي ماسكها يقدر يرجّعها للأبحاث
+  if (research && research.isActive && visitedIds.includes(research.id) && !holderIds.includes(research.id) && !out.some((t) => t.id === research.id)) {
+    out.push(research);
+  }
+  return out;
 }
 
 export function parseMentions(body: string): string[] {

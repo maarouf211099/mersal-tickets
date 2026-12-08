@@ -126,8 +126,9 @@ export default async function DashboardPage() {
                 {urgent.map((t) => (
                   <tr key={t.id} className="group relative cursor-pointer">
                     <td>
+                      {t.caseCode && <div className="font-mono text-[15px] font-extrabold leading-tight text-ink-900" dir="ltr" style={{ textAlign: "right" }}>#{t.caseCode}</div>}
                       <Link href={`/tickets/${t.id}`} className="font-medium text-brand-700 after:absolute after:inset-0 group-hover:underline">{t.beneficiaryName}</Link>
-                      <div className="font-mono text-xs text-slate-400">{t.caseCode && <b className="ml-2 text-ink-700" dir="ltr">#{t.caseCode}</b>}{t.ticketNumber}</div>
+                      <div className="font-mono text-xs text-slate-400">{t.ticketNumber}</div>
                     </td>
                     <td><TypeBadge type={t.type} /></td>
                     <td className="space-x-1 space-x-reverse">{t.teams.map((x) => <TeamChip key={x.teamId} name={x.team.name} color={x.team.color} />)}</td>
