@@ -19,7 +19,7 @@ export default async function UsersPage() {
   ]);
   return (
     <div className="space-y-4">
-      <PageHeader icon="👤" title="المستخدمون" subtitle="يطّلع كل المستخدمين على كل التذاكر ويعدّلون فيها، ويُسجَّل كل تعديل باسم صاحبه في السجل." />
+      <PageHeader icon="👤" title="المستخدمون" subtitle="كل المستخدمين بيشوفوا كل التذاكر، ماعدا الأبحاث وقرارات مرسال (تذاكرهم بس) والتبرعات العينية (لفرقها بس). أي تعديل بيتسجّل باسم صاحبه في السجل." />
       <UsersClient
         meId={s.user.id}
         teams={teams}

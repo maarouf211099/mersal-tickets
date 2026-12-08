@@ -90,6 +90,12 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      {/* الموبايل: الإجراءات تحت خالص — زرار عايم يودّي لها */}
+      {ticket.status === "pending" && (
+        <a href="#actions" className="no-print fixed bottom-24 left-3 z-30 inline-flex items-center gap-1.5 rounded-full bg-ink-800 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-ink-950/30 lg:hidden">
+          ⚡ الإجراءات
+        </a>
+      )}
       <div className="space-y-6 lg:col-span-2">
         <div className={`card flex flex-wrap items-center gap-x-4 gap-y-2 border-r-4 p-4 ${ticket.status === "closed" ? "border-r-slate-400 bg-slate-50" : "border-r-brand-500 bg-brand-50/40"}`}>
           <span className="text-sm font-semibold text-slate-700">📍 التذكرة الآن:</span>
@@ -180,16 +186,16 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
           ) : (
           <div className="grid grid-cols-2 gap-3 text-sm md:grid-cols-3">
             <Info label="الهاتف الأول" mono><Phone n={ticket.phone1} /></Info>
-            <Info label="الهاتف الثاني" mono>{ticket.phone2 ? <Phone n={ticket.phone2} /> : "—"}</Info>
-            <Info label="كود الحالة" mono>{ticket.caseCode ?? "—"}</Info>
-            <Info label="السن">{ticket.age ?? "—"}</Info>
-            <Info label="النوع">{ticket.gender ?? "—"}</Info>
-            <Info label="مكان الحالة">{ticket.location ?? "—"}</Info>
+            {ticket.phone2 && <Info label="الهاتف الثاني" mono><Phone n={ticket.phone2} /></Info>}
+            {!ticket.caseCode?.trim() && <Info label="كود الحالة"><span className="text-amber-700">لم يُسجَّل</span></Info>}
+            {ticket.age != null && <Info label="السن">{ticket.age}</Info>}
+            {ticket.gender && <Info label="النوع">{ticket.gender}</Info>}
+            {ticket.location && <Info label="مكان الحالة">{ticket.location}</Info>}
             <Info label="صلة القرابة">{ticket.relationship}</Info>
             <Info label="الجنسية">{ticket.nationality}</Info>
             {ticket.nationality === EGYPTIAN
-              ? <Info label="الرقم القومي" mono>{ticket.nationalId ?? "—"}</Info>
-              : <Info label="رقم المفوضية" mono>{ticket.unhcrNumber ?? "—"}</Info>}
+              ? ticket.nationalId && <Info label="الرقم القومي" mono>{ticket.nationalId}</Info>
+              : ticket.unhcrNumber && <Info label="رقم المفوضية" mono>{ticket.unhcrNumber}</Info>}
             <Info label="المصدر">{SOURCE_LABELS[ticket.source]}</Info>
             <Info label="نوع التذكرة">{TYPE_LABELS[ticket.type]}</Info>
             {ticket.triageLevel && <Info label="تصنيف الطبيب">{TRIAGE_LABELS[ticket.triageLevel]}</Info>}
@@ -386,7 +392,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
         </div>
       </div>
 
-      <div className="no-print space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:self-start lg:overflow-y-auto lg:pb-4">
+      <div id="actions" className="no-print scroll-mt-24 space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:self-start lg:overflow-y-auto lg:pb-4">
         {dreq && ticket.status === "pending" && (
           <DeviceActions ticketId={ticket.id} stage={dreq.stage} deviceType={dreq.deviceType} available={dAvailable}
             canDecide={!!stageTeam && ["doctor_review", "research_review", "decisions_review"].includes(dreq.stage) && inTeam(stageTeam)}

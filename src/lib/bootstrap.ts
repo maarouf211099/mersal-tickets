@@ -69,7 +69,7 @@ async function slaBreachTick() {
   const due = await prisma.ticket.findMany({
     where: { status: "pending", slaDeadline: { lt: now }, slaBreachNotifiedAt: null },
     select: {
-      id: true, ticketNumber: true, createdById: true, assignedToId: true,
+      id: true, ticketNumber: true, createdById: true, assignedToId: true, beneficiaryName: true, caseCode: true,
       teams: { where: { access: "holder" }, select: { teamId: true } },
     },
     take: 200,
@@ -87,6 +87,7 @@ async function slaBreachTick() {
       ticketId: t.id,
       type: "sla_breached",
       title: `⛔ تجاوزت التذكرة مهلة الإنجاز: ${t.ticketNumber}`,
+      body: `${t.beneficiaryName}${t.caseCode?.trim() ? ` — كود ${t.caseCode.trim()}` : ""}`,
     });
   }
 }

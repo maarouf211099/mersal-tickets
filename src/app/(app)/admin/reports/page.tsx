@@ -122,7 +122,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           <table className="data-table min-w-[760px]">
             <thead><tr><th>الفريق</th><th>الأعضاء</th><th>مفتوحة الآن</th><th>متأخرة الآن</th><th>لم تُستلم</th><th>أُغلقت في الفترة</th><th>الالتزام بالمهلة</th><th>متوسط الإغلاق</th></tr></thead>
             <tbody>
-              {rep.byTeam.map((t) => (
+              {rep.byTeam.filter((t) => t.open || t.closed).map((t) => (
                 <tr key={t.id}>
                   <td><Link href={`/tickets?status=pending&teamId=${t.id}`} className="inline-flex items-center gap-2 font-medium text-slate-800 hover:text-brand-700"><span className="h-2.5 w-2.5 rounded-full" style={{ background: t.color }} />{t.name}</Link></td>
                   <td className="text-slate-500">{t.members}</td>
@@ -137,6 +137,12 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             </tbody>
           </table>
         </div>
+        {rep.byTeam.some((t) => !t.open && !t.closed) && (
+          <p className="mt-3 text-xs text-slate-500">
+            فرق من غير تذاكر مفتوحة ولا مقفولة في الفترة ({rep.byTeam.filter((t) => !t.open && !t.closed).length}):{" "}
+            {rep.byTeam.filter((t) => !t.open && !t.closed).map((t) => t.name).join("، ")}
+          </p>
+        )}
       </section>
 
       {/* بالموظف */}
