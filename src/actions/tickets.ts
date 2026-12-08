@@ -17,7 +17,7 @@ import {
   slaDeadlineFor, transferTargets, transferTargetsForTicket, triageHolders,
   RESEARCH_REQUEST_TYPES, type MersalDecision,
 } from "@/lib/workflow";
-import { applyMersalDecision, validateDecision } from "@/lib/mersal-decision";
+import { applyMersalDecision, applyPreliminaryApproval, validateDecision } from "@/lib/mersal-decision";
 
 type Result = { ok: true; warning?: string } | { ok: false; error: string };
 
@@ -484,6 +484,20 @@ export async function decideMersal(
     const v = validateDecision({ decision, text: comment, ...sponsor });
     if (!v.ok) return { ok: false, error: v.error };
     const { warning } = await applyMersalDecision(ticket, v.data, { userId: user.id, name: user.name }, { source: "tickets" });
+    refresh(ticketId);
+    return warning ? { ok: true, warning } : { ok: true };
+  });
+}
+
+// ✅ موافقة مبدئية من زرار التذكرة: التذكرة بتكمل لطبيب المتابعة والقرار النهائي لسه (زي اللي من سيستم الحالات)
+export async function decideMersalPreliminary(ticketId: string, text: string): Promise<Result> {
+  return guard(async () => {
+    const user = await requireUser();
+    const { ticket, perms } = await loadWithPerms(user, ticketId);
+    if (!perms.canMersalDecide) return { ok: false, error: "القرار من صلاحية فريق قرارات مرسال فقط" };
+    const t = text.trim().slice(0, 4000);
+    if (t.length < 3) return { ok: false, error: "اكتب نص الموافقة المبدئية" };
+    const { warning } = await applyPreliminaryApproval(ticket, t, { userId: user.id, name: user.name }, { source: "tickets" });
     refresh(ticketId);
     return warning ? { ok: true, warning } : { ok: true };
   });

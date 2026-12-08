@@ -19,7 +19,7 @@ export function describeEvent(action: string, metadata: unknown): string {
     case "case_decision_sync_failed": return `القرار ماتسجلش في سيستم الحالات (${m.code ?? ""}): ${m.error ?? ""}`;
     case "bulk_assigned": return `أُسندت إلى ${m.to ?? "—"} (توزيع جماعي)`;
     case "research_rejected": return withNote("رفضت الأبحاث الحالة وأُغلقت التذكرة", m.comment);
-    case "closed": return withNote(`أُغلقت التذكرة${m.category ? ` — ${m.category}` : ""}`, m.reason);
+    case "closed": return withNote(`${m.source === "cases" ? `🗂️ من سيستم الحالات${m.by ? ` (${m.by})` : ""} — ` : ""}أُغلقت التذكرة${m.category ? ` — ${m.category}` : ""}`, m.reason);
     case "received": {
       const mins = Number(m.slaMinutes ?? 0);
       return `📥 استلم التذكرة${mins ? ` — بدأت مهلة الإنجاز من جديد (${mins >= 60 ? `${Math.round(mins / 60)} ساعة` : `${mins} دقيقة`})` : ""}`;

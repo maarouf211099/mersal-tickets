@@ -9,12 +9,14 @@ export const dynamic = "force-dynamic";
 // إجراء الأبحاث من سيستم الحالات على تذكرة عندها:
 //   decisions — تتحول لقرارات مرسال ومعاها خلاصة البحث وتوصيته (بتتسجل تحديث على التذكرة)
 //   emergency — ترجع لخط طوارئ مرسال بالسبب (مثلًا الكومنت سيستم مش مكتوب) يكملوه ويبعتوها تاني
+//   close     — التذكرة بتتقفل بالسبب اللي الباحث كتبه (نص) — سبب الإغلاق «غلق من الأبحاث» والتفاصيل = النص
 type Payload = {
   ticketNumber?: string; action?: string; conclusions?: string; recommendation?: string; note?: string;
   author?: string; authorName?: string;
 };
 
 const clip = (v: unknown, n: number) => String(v ?? "").trim().slice(0, n);
+const RESEARCH_CLOSE_CATEGORY = "غلق من الأبحاث";
 
 export async function POST(req: Request) {
   if (!integrationEnabled()) return Response.json({ ok: false, error: "الربط مش مفعّل في نظام التذاكر" }, { status: 503 });
@@ -23,21 +25,23 @@ export async function POST(req: Request) {
   if (!p) return Response.json({ ok: false, error: "بيانات غير صالحة" }, { status: 400 });
 
   const ticketNumber = clip(p.ticketNumber, 60);
-  const action = p.action === "decisions" ? "decisions" : p.action === "emergency" ? "emergency" : null;
+  const action = p.action === "decisions" ? "decisions" : p.action === "emergency" ? "emergency" : p.action === "close" ? "close" : null;
   if (!ticketNumber || !action) return Response.json({ ok: false, error: "رقم التذكرة أو الإجراء ناقص" }, { status: 400 });
   const conclusions = clip(p.conclusions, 4000), recommendation = clip(p.recommendation, 4000), note = clip(p.note, 2000);
   if (action === "decisions" && !conclusions && !recommendation) return Response.json({ ok: false, error: "مفيش بحث (خلاصة أو توصية) يتبعت مع التذكرة" }, { status: 400 });
   if (action === "emergency" && note.length < 3) return Response.json({ ok: false, error: "اكتب سبب الرجوع للطوارئ" }, { status: 400 });
+  if (action === "close" && note.length < 3) return Response.json({ ok: false, error: "اكتب سبب الغلق" }, { status: 400 });
 
   const ticket = await prisma.ticket.findUnique({
     where: { ticketNumber },
-    select: { id: true, ticketNumber: true, status: true, type: true, researchDecision: true, teams: { select: { teamId: true, access: true, team: { select: { code: true, name: true } } } } },
+    select: {
+      id: true, ticketNumber: true, status: true, type: true, researchDecision: true, createdById: true, assignedToId: true,
+      teams: { select: { teamId: true, access: true, team: { select: { code: true, name: true } } } },
+    },
   });
   if (!ticket || ticket.status !== "pending") return Response.json({ ok: false, error: "التذكرة مش موجودة أو مقفولة" }, { status: 404 });
   const research = ticket.teams.find((t) => t.access === "holder" && t.team.code === TEAM.RESEARCH);
   if (!research) return Response.json({ ok: false, error: "التذكرة مابقتش عند الأبحاث — حد حرّكها قبلك" }, { status: 409 });
-  const target = await prisma.team.findUnique({ where: { code: action === "decisions" ? TEAM.MERSAL_DECISIONS : TEAM.EMERGENCY_HOTLINE } });
-  if (!target) return Response.json({ ok: false, error: "الفريق المطلوب مش متعرّف في نظام التذاكر" }, { status: 500 });
 
   // صاحب الإجراء: لو له حساب هنا بنفس اسم المستخدم بيتسجل باسمه، وإلا التعليق بيتسجل باسم أول مدير
   const username = clip(p.author, 120).toLowerCase();
@@ -48,6 +52,37 @@ export async function POST(req: Request) {
   const authorId = user?.id
     ?? (await prisma.user.findFirst({ where: { role: "manager", isActive: true }, orderBy: { createdAt: "asc" }, select: { id: true } }))?.id;
   if (!authorId) return Response.json({ ok: false, error: "مفيش مدير في نظام التذاكر يتسجل باسمه الإجراء" }, { status: 500 });
+
+  // 🔒 غلق من الأبحاث: التذكرة بتتقفل في مكانها (زي «إغلاق التذكرة») والسبب نص الباحث
+  if (action === "close") {
+    const now = new Date();
+    await prisma.$transaction([
+      prisma.ticket.update({
+        where: { id: ticket.id },
+        data: {
+          status: "closed", closedAt: now, closedById: user?.id ?? null, closeCategory: RESEARCH_CLOSE_CATEGORY, closeReason: note,
+          ...(ticket.researchDecision === "pending" && { researchDecision: null }),
+        },
+      }),
+      prisma.ticketComment.create({ data: { ticketId: ticket.id, authorId, kind: "note", body: `🔒 اتقفلت من الأبحاث: ${note}\n— من سيستم الحالات بواسطة ${byName}` } }),
+      prisma.ticketEvent.create({
+        data: {
+          ticketId: ticket.id, actorId: user?.id ?? null, action: "closed",
+          metadata: { category: RESEARCH_CLOSE_CATEGORY, reason: note, source: "cases", by: byName },
+        },
+      }),
+    ]);
+    await notify({
+      userIds: [ticket.createdById, ticket.assignedToId].filter((id): id is string => !!id && id !== user?.id),
+      ticketId: ticket.id, type: "closed",
+      title: `🔒 الأبحاث قفلت التذكرة ${ticket.ticketNumber} — ${note.slice(0, 80)}`, body: note,
+    });
+    revalidatePath(`/tickets/${ticket.id}`); revalidatePath("/tickets"); revalidatePath("/dashboard");
+    return Response.json({ ok: true, ticketNumber: ticket.ticketNumber, closed: true, message: `التذكرة ${ticket.ticketNumber} اتقفلت` });
+  }
+
+  const target = await prisma.team.findUnique({ where: { code: action === "decisions" ? TEAM.MERSAL_DECISIONS : TEAM.EMERGENCY_HOTLINE } });
+  if (!target) return Response.json({ ok: false, error: "الفريق المطلوب مش متعرّف في نظام التذاكر" }, { status: 500 });
 
   const body = action === "decisions"
     ? ["🔬 بحث الحالة — اتحوّلت لقرارات مرسال", conclusions && `الخلاصة: ${conclusions}`, recommendation && `التوصية: ${recommendation}`, note && `ملاحظة: ${note}`, `— من سيستم الحالات بواسطة ${byName}`].filter(Boolean).join("\n")

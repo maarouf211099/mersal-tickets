@@ -164,14 +164,16 @@ export async function applyMersalDecision(
   return { warning };
 }
 
-// ─── موافقة مبدئية (من سيستم الحالات) ───────────────────────────────────
+// ─── موافقة مبدئية (من سيستم الحالات أو من زرار التذكرة) ───────────────────
 // التذكرة بتطلع من قرارات مرسال لطبيب المتابعة وتكمل عادي، والموافقة بتتسجل عليها (نص + مين + إمتى).
 // mersalDecision بيفضل فاضي، فهي بتفضل في «في انتظار قرار طوارئ» في سيستم الحالات لحد القرار النهائي —
 // وأول ما القرار يتكتب هناك بيتنفّذ على التذكرة على طول (applyMersalDecision) مهما كانت فين.
+// موافقة اتاخدت هنا (source = tickets) بتتسجل كمان «قرار» في ملف الحالة في سيستم الحالات (زي القرار النهائي).
 export async function applyPreliminaryApproval(
   ticket: TicketLite, text: string,
   actor: { userId: string | null; name: string },
-): Promise<void> {
+  opts: { source: "tickets" | "cases" } = { source: "cases" },
+): Promise<{ warning?: string }> {
   const target = await prisma.team.findUnique({ where: { code: TEAM.FOLLOWUP_DOCTOR } });
   const decisions = await prisma.team.findUnique({ where: { code: TEAM.MERSAL_DECISIONS } });
   if (!target || !decisions) throw new Error("فرق قرارات مرسال / طبيب المتابعة غير معرَّفة — راجع صفحة الفرق");
@@ -181,7 +183,7 @@ export async function applyPreliminaryApproval(
 
   const now = new Date();
   const newDeadline = slaDeadlineAfterTransfer(ticket.type as never, target.code, now);
-  const body = `✅ موافقة مبدئية من قرارات مرسال\n${text}\n(التذكرة كملت لطبيب المتابعة — القرار النهائي هيتسجل هنا أول ما يتكتب)\n— من سيستم الحالات بواسطة ${actor.name}`;
+  const body = `✅ موافقة مبدئية من قرارات مرسال\n${text}\n(التذكرة كملت لطبيب المتابعة — القرار النهائي هيتسجل هنا أول ما يتكتب)\n— ${opts.source === "cases" ? "من سيستم الحالات " : ""}بواسطة ${actor.name}`;
 
   await prisma.$transaction(async (tx) => {
     await tx.ticketTeam.deleteMany({ where: { ticketId: ticket.id, teamId: decisions.id } });
@@ -199,9 +201,30 @@ export async function applyPreliminaryApproval(
     });
     await tx.ticketComment.create({ data: { ticketId: ticket.id, authorId, kind: "note", body } });
     await tx.ticketEvent.create({
-      data: { ticketId: ticket.id, actorId: actor.userId, action: "mersal_preliminary", metadata: { to: target.name, comment: text, source: "cases", by: actor.name } },
+      data: {
+        ticketId: ticket.id, actorId: actor.userId, action: "mersal_preliminary",
+        metadata: { to: target.name, comment: text, source: opts.source, ...(opts.source === "cases" && { by: actor.name }) },
+      },
     });
   });
+
+  // موافقة من هنا → «قرار» في ملف الحالة في سيستم الحالات (اللي جاية من هناك ما بترجعش علشان ما تتكررش)
+  let warning: string | undefined;
+  if (opts.source === "tickets") {
+    const caseCode = normalizeDigits(ticket.caseCode ?? "").trim();
+    if (caseCode && casesEnabled()) {
+      try {
+        await pushCaseDecision(caseCode, `قرار مرسال: موافقة مبدئية\n${text}\n(القرار النهائي لسه — التذكرة كملت لطبيب المتابعة)\n— من نظام التذاكر (${ticket.ticketNumber}) بواسطة ${actor.name}`);
+        await prisma.ticketEvent.create({ data: { ticketId: ticket.id, actorId: actor.userId, action: "case_decision_synced", metadata: { code: caseCode } } });
+      } catch (e) {
+        const why = e instanceof Error ? e.message : "خطأ غير معروف";
+        warning = `الموافقة اتسجلت على التذكرة، لكن ماتسجلتش في سيستم الحالات: ${why}`;
+        await prisma.ticketEvent.create({ data: { ticketId: ticket.id, actorId: actor.userId, action: "case_decision_sync_failed", metadata: { code: caseCode, error: why } } });
+      }
+    } else if (!caseCode && casesEnabled()) {
+      warning = "الموافقة اتسجلت على التذكرة بس — التذكرة مفيهاش كود حالة علشان تتسجل في سيستم الحالات";
+    }
+  }
 
   await notify({
     userIds: await teamMemberIds([target.id], actor.userId ?? undefined),
@@ -209,4 +232,5 @@ export async function applyPreliminaryApproval(
     title: `✅ موافقة مبدئية من قرارات مرسال — ${ticket.ticketNumber} عند طبيب المتابعة (القرار النهائي لسه)`,
     body: text,
   });
+  return { warning };
 }

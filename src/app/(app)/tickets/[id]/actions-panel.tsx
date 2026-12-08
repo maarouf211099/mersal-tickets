@@ -8,7 +8,7 @@ import { displayName } from "@/lib/utils";
 import { RESEARCH_REQUEST_TYPES } from "@/lib/workflow";
 import { toast } from "@/components/ui/toast";
 import {
-  assignTicket, closeTicket, decideMersal, decideResearch, deleteTicket, receiveTicket, reopenTicket,
+  assignTicket, closeTicket, decideMersal, decideMersalPreliminary, decideResearch, deleteTicket, receiveTicket, reopenTicket,
   transferTicket, triageTicket, updateTicketDetails,
 } from "@/actions/tickets";
 
@@ -84,10 +84,13 @@ export function TicketActions(p: Props) {
           {p.caseLink
             ? <a href={p.caseLink} target="_blank" rel="noopener noreferrer" className="mt-3 flex items-center justify-center gap-1.5 rounded-xl bg-ink-800 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-ink-900">🗂️ افتح الحالة في سيستم الحالات</a>
             : <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">التذكرة مفيهاش كود حالة — ضيف الكود من «تعديل البيانات» علشان القرار يوصل.</p>}
+          <PrelimForm pending={pending} busy={busy === "mersal-prelim"}
+            onSubmit={(t, clear) => run("mersal-prelim", PRELIM_OK, () => decideMersalPreliminary(p.ticketId, t), clear)} />
         </Card>
       )}
       {p.perms.canMersalDecide && !p.isDevice && !p.mersalInCases && <MersalDecisionCard pending={pending} busy={busy}
-        onSubmit={(d, c, sp, clear) => run(`mersal-${d}`, d === "sponsor" ? "تم التكفل — اتحوّلت لطبيب المتابعة" : "تم القرار — اتحوّلت لـ Admin الطوارئ لإبلاغ الحالة", () => decideMersal(p.ticketId, d, c, sp), clear)} />}
+        onSubmit={(d, c, sp, clear) => run(`mersal-${d}`, d === "sponsor" ? "تم التكفل — اتحوّلت لطبيب المتابعة" : "تم القرار — اتحوّلت لـ Admin الطوارئ لإبلاغ الحالة", () => decideMersal(p.ticketId, d, c, sp), clear)}
+        onPrelim={(t, clear) => run("mersal-prelim", PRELIM_OK, () => decideMersalPreliminary(p.ticketId, t), clear)} />}
       {p.perms.canResearch && <ResearchCard pending={pending} onSubmit={(d, c) => run("research", d === "accepted" ? "تم قبول الحالة" : "تم رفض الحالة وإغلاق التذكرة", () => decideResearch(p.ticketId, d, c))} />}
 
       {p.perms.canAct && !p.isDevice && (
@@ -184,9 +187,29 @@ function ResearchCard({ pending, onSubmit }: { pending: boolean; onSubmit: (d: "
   );
 }
 
-function MersalDecisionCard({ pending, busy, onSubmit }: {
+// ✅ موافقة مبدئية: التذكرة بتكمل لطبيب المتابعة والقرار النهائي (تكفل / استبعاد / غلق) بيتكتب بعدين
+const PRELIM_OK = "تمت الموافقة المبدئية — اتحوّلت لطبيب المتابعة";
+const PRELIM_ASK = "موافقة مبدئية؟ التذكرة هتكمل لطبيب المتابعة عادي، والقرار النهائي (تكفل / استبعاد / غلق) هيتسجل عليها بعدين.";
+
+function PrelimForm({ pending, busy, onSubmit }: { pending: boolean; busy: boolean; onSubmit: (text: string, clear: () => void) => void }) {
+  const [text, setText] = useState("");
+  return (
+    <div className="mt-3 space-y-2 rounded-xl border border-amber-200 bg-amber-50/60 p-3">
+      <p className="text-sm font-semibold text-amber-900">✅ موافقة مبدئية</p>
+      <p className="text-xs leading-relaxed text-slate-600">
+        التذكرة هتكمل لـ <b>طبيب المتابعة</b> عادي، والقرار النهائي بيتكتب بعدين في <b>سيستم الحالات</b> ويتنفّذ عليها على طول.
+      </p>
+      <Textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="نص الموافقة المبدئية (إلزامي)" className="min-h-[70px] bg-white" />
+      <Button type="button" className="w-full" loading={busy} disabled={pending || text.trim().length < 3}
+        onClick={() => { if (confirm(PRELIM_ASK)) onSubmit(text, () => setText("")); }}>✅ موافقة مبدئية ← طبيب المتابعة</Button>
+    </div>
+  );
+}
+
+function MersalDecisionCard({ pending, busy, onSubmit, onPrelim }: {
   pending: boolean; busy: string | null;
   onSubmit: (d: "sponsor" | "exclude" | "close", c: string, sponsor: { amount: string; rate: string; duration: string } | undefined, clear: () => void) => void;
+  onPrelim: (text: string, clear: () => void) => void;
 }) {
   const [mode, setMode] = useState<"" | "once" | "repeat">("");
   const [every, setEvery] = useState<"" | "يوميًا" | "شهريًا">("");
@@ -200,8 +223,11 @@ function MersalDecisionCard({ pending, busy, onSubmit }: {
   const go = (d: "exclude" | "close", ask: string) => { if (confirm(ask)) onSubmit(d, comment, undefined, clear); };
   return (
     <Card title="⚖️ قرار مرسال" tone="doctor">
-      <Textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder="اكتب القرار والتفاصيل — هيتضاف في سجل التذكرة (إلزامي في الاستبعاد والغلق)" className="min-h-[80px]" />
+      <Textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder="اكتب القرار والتفاصيل — هيتضاف في سجل التذكرة (إلزامي في الموافقة المبدئية والاستبعاد والغلق)" className="min-h-[80px]" />
       <div className="mt-3 grid grid-cols-1 gap-2">
+        <Button type="button" variant="outline" loading={busy === "mersal-prelim"} disabled={pending || short}
+          className="border-amber-400 text-amber-800 hover:bg-amber-50"
+          onClick={() => { if (confirm(PRELIM_ASK)) onPrelim(comment, clear); }}>✅ موافقة مبدئية ← طبيب المتابعة</Button>
         {!sponsorOpen ? (
           <Button type="button" variant="primary" disabled={pending} onClick={() => setSponsorOpen(true)}>🤝 تكفل ← طبيب المتابعة</Button>
         ) : (
@@ -240,7 +266,7 @@ function MersalDecisionCard({ pending, busy, onSubmit }: {
             onClick={() => go("close", "غلق الحالة؟ التذكرة هتروح لـ Admin الطوارئ يبلّغ الحالة.")}>🔒 غلق</Button>
         </div>
       </div>
-      <p className="mt-2 text-xs text-slate-500">الاستبعاد والغلق بيروحوا لـ <b>Admin الطوارئ</b> يبلّغوا الحالة ويقفلوا التذكرة.</p>
+      <p className="mt-2 text-xs text-slate-500">الموافقة المبدئية بتكمّل التذكرة لـ <b>طبيب المتابعة</b> والقرار النهائي بيتسجل بعدين. الاستبعاد والغلق بيروحوا لـ <b>Admin الطوارئ</b> يبلّغوا الحالة ويقفلوا التذكرة.</p>
     </Card>
   );
 }
