@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/form";
 import { DetailsFields, type DetailsDefaults } from "@/components/tickets/details-fields";
 import { displayName } from "@/lib/utils";
-import { RESEARCH_REQUEST_TYPES } from "@/lib/workflow";
+import { RESEARCH_REQUEST_TYPES, SLA_CLASSES, SLA_CLASS_LABELS, type SlaClass } from "@/lib/workflow";
 import { toast } from "@/components/ui/toast";
 import {
   assignTicket, closeTicket, decideMersal, decideMersalPreliminary, decideResearch, deleteTicket, receiveTicket, reopenTicket,
@@ -74,7 +74,7 @@ export function TicketActions(p: Props) {
         </div>
       )}
 
-      {p.perms.canTriage && <TriageCard pending={pending} onSubmit={(level, note) => run("triage", "تم تصنيف الحالة", () => triageTicket(p.ticketId, level, note))} />}
+      {p.perms.canTriage && <TriageCard pending={pending} onSubmit={(level, note, cls) => run("triage", `تم تصنيف الحالة — ${cls}`, () => triageTicket(p.ticketId, level, note, cls))} />}
       {p.perms.canMersalDecide && !p.isDevice && p.mersalInCases && (
         <Card title="⚖️ قرار مرسال" tone="doctor">
           <p className="text-sm leading-relaxed text-slate-700">
@@ -156,19 +156,32 @@ function Card({ title, children, tone, icon }: { title: string; children: React.
   );
 }
 
-function TriageCard({ pending, onSubmit }: { pending: boolean; onSubmit: (l: "emergency" | "urgent", note: string) => void }) {
+function TriageCard({ pending, onSubmit }: { pending: boolean; onSubmit: (l: "emergency" | "urgent", note: string, cls: SlaClass) => void }) {
   const [note, setNote] = useState("");
+  const [cls, setCls] = useState<SlaClass | "">("");
+  const HINT: Record<SlaClass, string> = { A: "8 ساعات", B: "24 ساعة", C: "48 ساعة" };
   return (
     <Card title="🩺 تصنيف طبيب الخط الساخن" tone="doctor">
+      <p className="mb-1.5 text-xs font-semibold text-slate-600">تصنيف الـSLA <span className="text-red-500">*</span></p>
+      <div className="mb-3 grid grid-cols-3 gap-1.5">
+        {SLA_CLASSES.map((c) => (
+          <button key={c} type="button" aria-pressed={cls === c} onClick={() => setCls(c)} title={SLA_CLASS_LABELS[c]}
+            className={`rounded-xl border px-2 py-2 text-center transition ${cls === c ? "border-ink-800 bg-ink-800 text-white shadow" : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"}`}>
+            <span className="block text-lg font-extrabold leading-none">{c}</span>
+            <span className={`mt-1 block text-[10.5px] ${cls === c ? "text-white/80" : "text-slate-500"}`}>{SLA_CLASS_LABELS[c].split(" — ")[1]} · {HINT[c]}</span>
+          </button>
+        ))}
+      </div>
       <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="ملاحظة الطبيب (اختياري)" className="min-h-[70px]" />
       <div className="mt-3 grid grid-cols-1 gap-2">
-        <Button type="button" variant="danger" disabled={pending} onClick={() => onSubmit("emergency", note)}>
+        <Button type="button" variant="danger" disabled={pending || !cls} onClick={() => cls && onSubmit("emergency", note, cls)}>
           طارئة ← الأبحاث أولاً
         </Button>
-        <Button type="button" variant="primary" disabled={pending} onClick={() => onSubmit("urgent", note)}>
+        <Button type="button" variant="primary" disabled={pending || !cls} onClick={() => cls && onSubmit("urgent", note, cls)}>
           عاجلة ← طبيب المتابعة + الأبحاث معًا
         </Button>
       </div>
+      {!cls && <p className="mt-2 text-xs text-slate-500">اختار A أو B أو C الأول.</p>}
     </Card>
   );
 }

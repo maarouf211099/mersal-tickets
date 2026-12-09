@@ -1,4 +1,5 @@
 import { revalidatePath } from "next/cache";
+import { syncStageSla } from "@/lib/stage-sla";
 import { prisma } from "@/lib/prisma";
 import { notify, teamMemberIds } from "@/lib/notify";
 import { TEAM } from "@/lib/workflow";
@@ -77,6 +78,7 @@ export async function POST(req: Request) {
       ticketId: ticket.id, type: "closed",
       title: `🔒 الأبحاث قفلت التذكرة ${ticket.ticketNumber} — ${note.slice(0, 80)}`, body: note,
     });
+    await syncStageSla(ticket.id).catch(() => {});
     revalidatePath(`/tickets/${ticket.id}`); revalidatePath("/tickets"); revalidatePath("/dashboard");
     return Response.json({ ok: true, ticketNumber: ticket.ticketNumber, closed: true, message: `التذكرة ${ticket.ticketNumber} اتقفلت` });
   }
@@ -117,6 +119,7 @@ export async function POST(req: Request) {
       ? `🔬 الأبحاث حوّلت ${ticket.ticketNumber} لقرارات مرسال ومعاها البحث`
       : `↩️ الأبحاث رجّعت ${ticket.ticketNumber} للطوارئ — ${note.slice(0, 80)}`,
   });
-  revalidatePath(`/tickets/${ticket.id}`); revalidatePath("/tickets"); revalidatePath("/dashboard");
+  await syncStageSla(ticket.id).catch(() => {});
+    revalidatePath(`/tickets/${ticket.id}`); revalidatePath("/tickets"); revalidatePath("/dashboard");
   return Response.json({ ok: true, ticketNumber: ticket.ticketNumber, to: target.name, message: `التذكرة ${ticket.ticketNumber} اتحوّلت لـ ${target.name}` });
 }

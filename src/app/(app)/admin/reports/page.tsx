@@ -115,6 +115,32 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         </section>
       </div>
 
+      {/* مهلة مراحل الطوارئ بالتصنيف */}
+      {rep.byStage.length > 0 && (
+        <section className="card p-5">
+          <h2 className="mb-3 font-bold text-slate-900">🅰️ الالتزام بمهلة المراحل (A / B / C)</h2>
+          <div className="overflow-x-auto">
+            <table className="data-table min-w-[680px]">
+              <thead><tr><th>التصنيف</th><th>المرحلة</th><th>خلصت في الفترة</th><th>في الموعد</th><th>الالتزام</th><th>متوسط المدة</th><th>شغالة الآن</th><th>متأخرة الآن</th></tr></thead>
+              <tbody>
+                {rep.byStage.map((x) => (
+                  <tr key={x.slaClass + x.stage}>
+                    <td><span className="inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-ink-800 px-1.5 text-xs font-extrabold text-white">{x.slaClass}</span></td>
+                    <td className="font-medium text-slate-800">{x.label}</td>
+                    <td>{x.done}</td>
+                    <td>{x.onTime}</td>
+                    <td className={`font-semibold ${slaTone(x.pct)}`}>{pct(x.pct)}</td>
+                    <td className="text-slate-500">{hrs(x.avgHours)}</td>
+                    <td className="font-semibold">{x.open}</td>
+                    <td className={x.openLate ? "font-semibold text-red-600" : "text-slate-400"}>{x.openLate}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       {/* بالفريق */}
       <section className="card p-5">
         <Head title="👥 أداء الفرق" href={exp("teams")} />

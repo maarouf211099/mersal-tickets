@@ -15,8 +15,9 @@ import {
   EGYPTIAN, TEAM, TRIAGE_LABELS, identityError, normalizeDigits, parseMentions,
   GENDERS, OUTBOUND_EMERGENCY_SLA_MINUTES, researchOutcome, slaDeadlineAfterReceive, slaDeadlineAfterTransfer,
   slaDeadlineFor, transferTargets, transferTargetsForTicket, triageHolders,
-  RESEARCH_REQUEST_TYPES, type MersalDecision,
+  RESEARCH_REQUEST_TYPES, isSlaClass, type MersalDecision,
 } from "@/lib/workflow";
+import { applySlaClass, syncStageSlaSoon } from "@/lib/stage-sla";
 import { applyMersalDecision, applyPreliminaryApproval, validateDecision } from "@/lib/mersal-decision";
 
 type Result = { ok: true; warning?: string } | { ok: false; error: string };
@@ -47,6 +48,8 @@ async function loadWithPerms(user: SessionUser, ticketId: string) {
 }
 
 function refresh(ticketId?: string) {
+  // أي حركة على تذكرة: مهلة المراحل (A/B/C) تتظبط على الوضع الجديد
+  if (ticketId) syncStageSlaSoon(ticketId);
   if (ticketId) revalidatePath(`/tickets/${ticketId}`);
   revalidatePath("/tickets");
   revalidatePath("/dashboard");
@@ -379,12 +382,13 @@ export async function transferTicket(ticketId: string, targetTeamId: string, not
 }
 
 // ─── الهوت لاين دكتور: تصنيف الحالة ───────────────────────
-export async function triageTicket(ticketId: string, level: "emergency" | "urgent", note: string): Promise<Result> {
+export async function triageTicket(ticketId: string, level: "emergency" | "urgent", note: string, slaClass?: string): Promise<Result> {
   return guard(async () => {
     const user = await requireUser();
     const { ticket, perms } = await loadWithPerms(user, ticketId);
     if (!perms.canTriage) return { ok: false, error: "التصنيف من صلاحية فريق طبيب الخط الساخن فقط" };
     if (level !== "emergency" && level !== "urgent") return { ok: false, error: "تصنيف غير صحيح" };
+    if (!isSlaClass(slaClass)) return { ok: false, error: "اختار تصنيف الـSLA: A أو B أو C" };
 
     const [hotlineDoctor] = await teamsByCode([TEAM.HOTLINE_DOCTOR]);
     const targets = await teamsByCode(triageHolders(level));
@@ -394,12 +398,12 @@ export async function triageTicket(ticketId: string, level: "emergency" | "urgen
       for (const t of targets) await upsertHolder(tx, ticketId, t.id);
       await tx.ticket.update({
         where: { id: ticketId },
-        data: { triageLevel: level, researchDecision: "pending", researchRequestType: "بحث", assignedToId: null, receivedAt: null, receivedById: null },
+        data: { triageLevel: level, slaClass, researchDecision: "pending", researchRequestType: "بحث", assignedToId: null, receivedAt: null, receivedById: null },
       });
       await tx.ticketEvent.create({
         data: {
           ticketId, actorId: user.id, action: "triaged",
-          metadata: { level, to: targets.map((t) => t.name), note: note.trim() || null },
+          metadata: { level, slaClass, to: targets.map((t) => t.name), note: note.trim() || null },
         },
       });
     });
@@ -407,7 +411,7 @@ export async function triageTicket(ticketId: string, level: "emergency" | "urgen
     await notify({
       userIds: await teamMemberIds(targets.map((t) => t.id), user.id),
       ticketId, type: "triaged",
-      title: `حالة ${TRIAGE_LABELS[level]}: ${ticket.ticketNumber}`,
+      title: `حالة ${TRIAGE_LABELS[level]} — تصنيف ${slaClass}: ${ticket.ticketNumber}`,
       body: note.trim() || undefined,
     });
     refresh(ticketId);
@@ -500,6 +504,23 @@ export async function decideMersalPreliminary(ticketId: string, text: string): P
     const { warning } = await applyPreliminaryApproval(ticket, t, { userId: user.id, name: user.name }, { source: "tickets" });
     refresh(ticketId);
     return warning ? { ok: true, warning } : { ok: true };
+  });
+}
+
+// ─── تغيير تصنيف الـSLA (A/B/C) بعد التصنيف: لطبيب الخط الساخن والمدير ───
+export async function setSlaClass(ticketId: string, slaClass: string): Promise<Result> {
+  return guard(async () => {
+    const user = await requireUser();
+    const { ticket } = await loadWithPerms(user, ticketId);
+    if (!isManager(user) && !user.teamCodes.includes(TEAM.HOTLINE_DOCTOR)) return { ok: false, error: "تغيير التصنيف لطبيب الخط الساخن أو المدير" };
+    if (!isSlaClass(slaClass)) return { ok: false, error: "تصنيف غير صحيح" };
+    if (ticket.status !== "pending") return { ok: false, error: "التذكرة مغلقة" };
+    if (ticket.type === "device_request" || ticket.type === "donation") return { ok: false, error: "التصنيف لتذاكر الحالات بس" };
+    if (ticket.slaClass === slaClass) return { ok: true };
+    await applySlaClass(ticketId, slaClass);
+    await prisma.ticketEvent.create({ data: { ticketId, actorId: user.id, action: "sla_class_changed", metadata: { from: ticket.slaClass, to: slaClass } } });
+    refresh(ticketId);
+    return { ok: true };
   });
 }
 

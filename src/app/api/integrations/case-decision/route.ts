@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { syncStageSla } from "@/lib/stage-sla";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { TEAM, normalizeDigits } from "@/lib/workflow";
@@ -67,13 +68,15 @@ export async function POST(req: Request) {
     for (const t of atDecisions) {
       await applyPreliminaryApproval(t, prelimText, actor);
       applied.push(t.ticketNumber);
-      revalidatePath(`/tickets/${t.id}`);
+      await syncStageSla(t.id).catch(() => {});
+    revalidatePath(`/tickets/${t.id}`);
     }
   } else if (v && v.ok) {
     for (const t of [...atDecisions, ...afterPrelim]) {
       await applyMersalDecision(t, v.data, actor, { source: "cases" });
       applied.push(t.ticketNumber);
-      revalidatePath(`/tickets/${t.id}`);
+      await syncStageSla(t.id).catch(() => {});
+    revalidatePath(`/tickets/${t.id}`);
     }
   }
 
@@ -88,7 +91,8 @@ export async function POST(req: Request) {
           data: { ticketId: t.id, authorId, kind: "note", body: `${v && v.ok ? decisionText(v.data) : `موافقة مبدئية من قرارات مرسال\n${prelimText}`}\n— قرار طوارئ من سيستم الحالات بواسطة ${actor.name} (التذكرة مكانتش عند قرارات مرسال فماتحركتش)` },
         });
         noted.push(t.ticketNumber);
-        revalidatePath(`/tickets/${t.id}`);
+        await syncStageSla(t.id).catch(() => {});
+    revalidatePath(`/tickets/${t.id}`);
       }
     }
   }

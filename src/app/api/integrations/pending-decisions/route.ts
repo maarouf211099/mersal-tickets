@@ -28,7 +28,7 @@ export async function GET(req: Request) {
       take: 300,
       select: {
         addedAt: true,
-        ticket: { select: { ticketNumber: true, caseCode: true, beneficiaryName: true, type: true, researchRequestType: true, researchDecision: true } },
+        ticket: { select: { ticketNumber: true, caseCode: true, beneficiaryName: true, type: true, researchRequestType: true, researchDecision: true, slaClass: true, stages: { where: { stage: "decisions", endedAt: null }, select: { dueAt: true }, take: 1 } } },
       },
     }),
     prisma.user.findMany({
@@ -40,7 +40,8 @@ export async function GET(req: Request) {
       where: { status: "pending", type: { not: "device_request" }, mersalPrelimAt: { not: null }, mersalDecision: null },
       orderBy: { mersalPrelimAt: "asc" },
       take: 300,
-      select: { ticketNumber: true, caseCode: true, beneficiaryName: true, type: true, researchRequestType: true, researchDecision: true,
+      select: { ticketNumber: true, caseCode: true, beneficiaryName: true, type: true, researchRequestType: true, researchDecision: true, slaClass: true,
+                stages: { where: { stage: "decisions", endedAt: null }, select: { dueAt: true }, take: 1 },
                 mersalPrelimAt: true, mersalPrelimText: true, mersalPrelimBy: true },
     }),
   ]);
@@ -51,6 +52,7 @@ export async function GET(req: Request) {
     code: string; noCode: boolean; name: string; ticketNumber: string; type: string;
     researchType: string | null; researchAccepted: boolean; since: string;
     preliminary: boolean; prelimText?: string; prelimBy?: string;
+    slaClass: string | null; stageDue: string | null; // تصنيف الـSLA وموعد نهاية مهلة القرارات
   };
   const items: Item[] = rows
     .map((r) => {
@@ -67,6 +69,7 @@ export async function GET(req: Request) {
       researchAccepted: r.ticket.researchDecision === "accepted",
       since: r.addedAt.toISOString(),
       preliminary: false,
+      slaClass: r.ticket.slaClass, stageDue: r.ticket.stages[0]?.dueAt.toISOString() ?? null,
     }));
   const seen = new Set(items.map((x) => x.ticketNumber));
   for (const t of prelim) {
@@ -77,6 +80,7 @@ export async function GET(req: Request) {
       researchType: t.researchRequestType, researchAccepted: t.researchDecision === "accepted",
       since: (t.mersalPrelimAt ?? new Date()).toISOString(),
       preliminary: true, prelimText: t.mersalPrelimText ?? "", prelimBy: t.mersalPrelimBy ?? "",
+      slaClass: t.slaClass, stageDue: t.stages[0]?.dueAt.toISOString() ?? null,
     });
   }
   return Response.json({

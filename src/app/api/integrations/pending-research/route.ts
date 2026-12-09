@@ -19,7 +19,7 @@ export async function GET(req: Request) {
       take: 500,
       select: {
         addedAt: true,
-        ticket: { select: { ticketNumber: true, caseCode: true, beneficiaryName: true, type: true, researchRequestType: true, triageLevel: true } },
+        ticket: { select: { ticketNumber: true, caseCode: true, beneficiaryName: true, type: true, researchRequestType: true, triageLevel: true, slaClass: true, stages: { where: { stage: "research", endedAt: null }, select: { dueAt: true }, take: 1 } } },
       },
     }),
     prisma.user.findMany({ where: { isActive: true, teams: { some: { teamId: team.id } } }, select: { username: true } }),
@@ -34,6 +34,8 @@ export async function GET(req: Request) {
       emergency: r.ticket.type === "emergency" || r.ticket.triageLevel === "emergency",
       // اللي من غير نوع (قديم) بيتحسب «بحث»
       researchType: r.ticket.researchRequestType || "بحث",
+      // تصنيف الـSLA (A/B/C) وموعد نهاية مهلة الأبحاث — فاضيين للتذاكر القديمة
+      slaClass: r.ticket.slaClass, stageDue: r.ticket.stages[0]?.dueAt.toISOString() ?? null,
       since: r.addedAt.toISOString(),
     };
   });

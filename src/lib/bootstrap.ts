@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { stageSlaTick } from "./stage-sla";
 import { prisma } from "./prisma";
 import { DEFAULT_TEAMS } from "./workflow";
 import { notify, teamMemberIds } from "./notify";
@@ -20,6 +21,7 @@ export async function bootstrap() {
   setInterval(() => {
     slaBreachTick().catch((err) => console.error("[mersal-tickets] SLA tick failed:", err));
     socialDecisionTick().catch((err) => console.error("[mersal-tickets] social decision tick failed:", err));
+    stageSlaTick().catch((err) => console.error("[mersal-tickets] stage SLA tick failed:", err));
   }, 60_000).unref();
 }
 
