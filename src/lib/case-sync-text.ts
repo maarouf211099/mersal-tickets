@@ -30,9 +30,11 @@ export function finalCaseText(p: DecisionParts, ticketNumber: string, by: string
   return `${decisionBody(p)}\n${signature(ticketNumber, by)}`;
 }
 
-// «قرار» في ملف الحالة: الموافقة المبدئية
+// أول سطر في نص الموافقة المبدئية اللي كان بيتبعت لملف الحالة — الموافقة المبدئية مابقتش بتتسجل هناك (بطلب المدير)،
+// والطابور بيشيل أي واحدة كانت لسه مستنية
+export const PRELIM_HEAD = "قرار مرسال: موافقة مبدئية";
 export function prelimCaseText(text: string, ticketNumber: string, by: string): string {
-  return `قرار مرسال: موافقة مبدئية\n${text}\n(القرار النهائي لسه — التذكرة كملت لطبيب المتابعة)\n${signature(ticketNumber, by)}`;
+  return `${PRELIM_HEAD}\n${text}\n(القرار النهائي لسه — التذكرة كملت لطبيب المتابعة)\n${signature(ticketNumber, by)}`;
 }
 
 // اللي فشل إرساله بيتعاد بعد 2 / 5 / 15 / 30 دقيقة وبعدين كل ساعة — لحد 7 أيام من أول ما اتحط في الطابور

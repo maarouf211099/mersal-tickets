@@ -3,10 +3,10 @@ import { prisma } from "./prisma";
 import { caseDecisionSyncEnabled, pushCaseDecision } from "./cases";
 import { normalizeDigits } from "./workflow";
 import {
-  SYNC_RETRY_DAYS, finalCaseText, isUnreachable, prelimCaseText, retryDelayMinutes, unsyncedDecisions,
+  PRELIM_HEAD, SYNC_RETRY_DAYS, finalCaseText, isUnreachable, retryDelayMinutes, unsyncedDecisions,
 } from "./case-sync-text";
 
-// قرار / موافقة مبدئية اتاخدت هنا (زرار التذكرة) ← «قرار» في ملف الحالة في سيستم الحالات.
+// قرار نهائي اتاخد هنا (زرار التذكرة) ← «قرار» في ملف الحالة في سيستم الحالات. الموافقة المبدئية مابتتسجلش هناك (بطلب المدير).
 // بيتبعت على طول وقت القرار؛ ولو فشل (سيستم الحالات واقف / بيتعمله reload / الربط مش متظبط) بيتحط في طابور CaseDecisionSync
 // ويتعاد لوحده من الـ tick (bootstrap.ts) لمدة 7 أيام. بيتبعت معاه وقت القرار الأصلي (decidedAt) — فاللي يوصل متأخر
 // بيتسجل في مكانه الصح في ملف الحالة (مايبانش كأنه «آخر قرار»). سيستم الحالات مابيكررش نفس النص بنفس الوقت لنفس الحالة.
@@ -112,6 +112,11 @@ export async function caseDecisionSyncTick(): Promise<void> {
     for (const it of expired) {
       await giveUp(it, `بعد ${SYNC_RETRY_DAYS} أيام من المحاولات${it.lastError ? ` — آخر سبب: ${it.lastError}` : ""}`);
     }
+    // موافقات مبدئية كانت في الطابور قبل ما توقف (بطلب المدير) → بتتشال من غير ما تتبعت ومن غير سطر فشل
+    await prisma.caseDecisionSync.updateMany({
+      where: { doneAt: null, gaveUpAt: null, text: { startsWith: PRELIM_HEAD } },
+      data: { gaveUpAt: now, lastError: "اتلغت — الموافقة المبدئية مابقتش بتتسجل في ملف الحالة" },
+    });
     const due = await prisma.caseDecisionSync.findMany({
       where: { doneAt: null, gaveUpAt: null, nextAt: { lte: now }, createdAt: { gte: cutoff } },
       orderBy: { nextAt: "asc" },
@@ -171,7 +176,8 @@ export async function backfillCaseDecisions(before?: Date, days = 30): Promise<n
     orderBy: { createdAt: "asc" },
     take: 20_000,
   });
-  const missed = unsyncedDecisions(events).filter((e) => e.createdAt.getTime() < limit);
+  // القرارات النهائية بس — الموافقة المبدئية مابتتسجلش في ملف الحالة
+  const missed = unsyncedDecisions(events).filter((e) => e.action === "mersal_decision" && e.createdAt.getTime() < limit);
   if (!missed.length) return 0;
   const queued = new Set((await prisma.caseDecisionSync.findMany({
     where: { eventId: { in: missed.map((e) => e.id) } }, select: { eventId: true },
@@ -189,9 +195,7 @@ export async function backfillCaseDecisions(before?: Date, days = 30): Promise<n
     if (!t || !code) continue;
     const m = (e.metadata ?? {}) as Record<string, unknown>;
     const by = e.actor?.fullName || s(m.by) || "—";
-    const text = e.action === "mersal_preliminary"
-      ? prelimCaseText(s(m.comment), t.ticketNumber, by)
-      : finalCaseText({ label: s(m.label), amount: s(m.amount), rate: s(m.rate), duration: s(m.duration), committee: s(m.committee), text: s(m.comment) }, t.ticketNumber, by);
+    const text = finalCaseText({ label: s(m.label), amount: s(m.amount), rate: s(m.rate), duration: s(m.duration), committee: s(m.committee), text: s(m.comment) }, t.ticketNumber, by);
     if (await enqueue({
       ticketId: t.id, eventId: e.id, ticketNumber: t.ticketNumber, code, text, committee: s(m.committee) || null,
       by, decidedAt: e.createdAt, attempts: 0, nextAt: new Date(),
