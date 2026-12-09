@@ -420,6 +420,8 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
           casesOn={casesEnabled()}
           // القرار بيتاخد من سيستم الحالات لما الربط العكسي مفعّل — والمدير بس يقدر ياخده من هنا كاحتياطي
           mersalInCases={!!process.env.CASES_WEBHOOK_SECRET && !isManager(user)}
+          // التحويل للأبحاث من القرارات: نوع الطلب اختياري
+          researchTypeOptional={inTeam(TEAM.MERSAL_DECISIONS) && ticket.teams.some((t) => t.access === "holder" && t.team.code === TEAM.MERSAL_DECISIONS)}
           caseLink={ticket.caseCode?.trim() ? `${(process.env.CASES_PUBLIC_URL || "https://mersal-ngo.info:4443").replace(/\/+$/, "")}/#case=${encodeURIComponent(ticket.caseCode.trim())}` : null}
           assignable={assignable.map((p) => ({ id: p.id, fullName: p.fullName }))}
           assignedToId={ticket.assignedToId}

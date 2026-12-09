@@ -322,13 +322,15 @@ export async function transferTicket(ticketId: string, targetTeamId: string, not
     if (!target) return { ok: false, error: "لا يُسمح لك بالتحويل إلى هذا الفريق" };
     const toResearch = target.code === TEAM.RESEARCH;
     const rType = toResearch ? (researchType ?? "").trim() : "";
-    if (toResearch && !(RESEARCH_REQUEST_TYPES as readonly string[]).includes(rType)) {
-      return { ok: false, error: "اختار نوع الطلب للأبحاث: بحث أو إعادة مناقشة أو استبيان" };
-    }
 
     // التيمات اللي بتسلّم: تيمات المستخدم اللي ماسكة التيكت — ولو هو مش منها (أو مدير) كل الماسكين
     const mineHolding = holders.filter((h) => user.teamIds.includes(h.teamId));
     const from = isManager(user) || mineHolding.length === 0 ? holders : mineHolding;
+    // من القرارات للأبحاث: نوع الطلب اختياري (بطلب المدير) — لو مااتختارش بيفضل النوع القديم
+    const typeOptional = from.some((h) => h.team.code === TEAM.MERSAL_DECISIONS);
+    if (toResearch && (rType || !typeOptional) && !(RESEARCH_REQUEST_TYPES as readonly string[]).includes(rType)) {
+      return { ok: false, error: "اختار نوع الطلب للأبحاث: بحث أو إعادة مناقشة أو استبيان" };
+    }
     const fromIds = from.map((h) => h.teamId);
     // لو التيم الجديد مقيد على تيم المحوِّل (زي الهوت لاين دكتور) — التيم المحوِّل يفضل متابع
     const keepObserving = target.transferOnlyFromId && fromIds.includes(target.transferOnlyFromId)
@@ -354,7 +356,7 @@ export async function transferTicket(ticketId: string, targetTeamId: string, not
         data: {
           assignedToId: null, receivedAt: null, receivedById: null, ...medicalReset,
           // رايحة للأبحاث: قرارها يبقى «في الانتظار» (كارت القبول/الرفض في التذكرة) ونوع الطلب يتسجل
-          ...(toResearch && { researchRequestType: rType, researchDecision: "pending" }),
+          ...(toResearch && { ...(rType && { researchRequestType: rType }), researchDecision: "pending" }),
           ...(newDeadline && { slaDeadline: newDeadline, slaBreachNotifiedAt: null }),
         },
       }),
@@ -363,7 +365,7 @@ export async function transferTicket(ticketId: string, targetTeamId: string, not
           ticketId, actorId: user.id, action: "transferred",
           metadata: {
             from: from.map((h) => h.team.name), to: target.name, note: note.trim() || null,
-            ...(toResearch && { researchType: rType }),
+            ...(toResearch && rType && { researchType: rType }),
             ...(newDeadline && { slaHours: OUTBOUND_EMERGENCY_SLA_MINUTES / 60 }),
           },
         },

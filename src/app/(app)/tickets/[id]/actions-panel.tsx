@@ -24,6 +24,7 @@ type Props = {
   targets: { id: string; name: string; isResearch?: boolean }[];
   casesOn?: boolean;
   mersalInCases?: boolean;
+  researchTypeOptional?: boolean;
   caseLink?: string | null;
   assignable: { id: string; fullName: string }[];
   assignedToId: string | null;
@@ -86,6 +87,8 @@ export function TicketActions(p: Props) {
             : <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">التذكرة مفيهاش كود حالة — ضيف الكود من «تعديل البيانات» علشان القرار يوصل.</p>}
           <PrelimForm pending={pending} busy={busy === "mersal-prelim"}
             onSubmit={(t, clear) => run("mersal-prelim", PRELIM_OK, () => decideMersalPreliminary(p.ticketId, t), clear)} />
+          <NegativeDecisionForm pending={pending} busy={busy}
+            onSubmit={(d, c, clear) => run(`mersal-${d}`, "تم القرار — اتحوّلت لـ Admin الطوارئ لإبلاغ الحالة", () => decideMersal(p.ticketId, d, c), clear)} />
         </Card>
       )}
       {p.perms.canMersalDecide && !p.isDevice && !p.mersalInCases && <MersalDecisionCard pending={pending} busy={busy}
@@ -94,7 +97,7 @@ export function TicketActions(p: Props) {
       {p.perms.canResearch && <ResearchCard pending={pending} onSubmit={(d, c) => run("research", d === "accepted" ? "تم قبول الحالة" : "تم رفض الحالة وإغلاق التذكرة", () => decideResearch(p.ticketId, d, c))} />}
 
       {p.perms.canAct && !p.isDevice && (
-        <TransferCard targets={p.targets} pending={pending} busy={busy === "transfer"}
+        <TransferCard targets={p.targets} pending={pending} busy={busy === "transfer"} researchTypeOptional={p.researchTypeOptional}
           onSubmit={(teamId, note, name, rType, clear) => run("transfer", `تم التحويل إلى ${name}${rType ? ` — ${rType}` : ""}`, () => transferTicket(p.ticketId, teamId, note, rType), clear)} />
       )}
 
@@ -219,6 +222,28 @@ function PrelimForm({ pending, busy, onSubmit }: { pending: boolean; busy: boole
   );
 }
 
+// 🚫 استبعاد / 🔒 غلق من التذكرة مباشرة (حتى والقرار بيتاخد من سيستم الحالات) ← Admin الطوارئ
+function NegativeDecisionForm({ pending, busy, onSubmit }: {
+  pending: boolean; busy: string | null; onSubmit: (d: "exclude" | "close", c: string, clear: () => void) => void;
+}) {
+  const [text, setText] = useState("");
+  const short = text.trim().length < 3;
+  const go = (d: "exclude" | "close", ask: string) => { if (confirm(ask)) onSubmit(d, text, () => setText("")); };
+  return (
+    <div className="mt-3 space-y-2 rounded-xl border border-red-200 bg-red-50/50 p-3">
+      <p className="text-sm font-semibold text-red-900">🚫 استبعاد / 🔒 غلق</p>
+      <Textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="سبب الاستبعاد أو الغلق (إلزامي) — هيتضاف في سجل التذكرة" className="min-h-[70px] bg-white" />
+      <div className="grid grid-cols-2 gap-2">
+        <Button type="button" variant="danger" loading={busy === "mersal-exclude"} disabled={pending || short}
+          onClick={() => go("exclude", "استبعاد الحالة؟ التذكرة هتروح لـ Admin الطوارئ يبلّغ الحالة.")}>🚫 استبعاد</Button>
+        <Button type="button" variant="secondary" loading={busy === "mersal-close"} disabled={pending || short}
+          onClick={() => go("close", "غلق الحالة؟ التذكرة هتروح لـ Admin الطوارئ يبلّغ الحالة.")}>🔒 غلق</Button>
+      </div>
+      <p className="text-xs text-slate-500">التذكرة بتروح لـ <b>Admin الطوارئ</b> يبلّغوا الحالة ويقفلوها.</p>
+    </div>
+  );
+}
+
 function MersalDecisionCard({ pending, busy, onSubmit, onPrelim }: {
   pending: boolean; busy: string | null;
   onSubmit: (d: "sponsor" | "exclude" | "close", c: string, sponsor: { amount: string; rate: string; duration: string } | undefined, clear: () => void) => void;
@@ -284,27 +309,28 @@ function MersalDecisionCard({ pending, busy, onSubmit, onPrelim }: {
   );
 }
 
-function TransferCard({ targets, pending, busy, onSubmit }: {
-  targets: { id: string; name: string; isResearch?: boolean }[]; pending: boolean; busy: boolean;
+function TransferCard({ targets, pending, busy, onSubmit, researchTypeOptional }: {
+  targets: { id: string; name: string; isResearch?: boolean }[]; pending: boolean; busy: boolean; researchTypeOptional?: boolean;
   onSubmit: (teamId: string, note: string, name: string, researchType: string | undefined, clear: () => void) => void;
 }) {
   const [teamId, setTeamId] = useState("");
   const [note, setNote] = useState("");
   const [rType, setRType] = useState("");
   const target = targets.find((t) => t.id === teamId);
-  const needType = !!target?.isResearch;
+  const showType = !!target?.isResearch;
+  const needType = showType && !researchTypeOptional;
   return (
     <Card title="التحويل إلى فريق آخر" icon="↪️">
       <Select value={teamId} onChange={(e) => { setTeamId(e.target.value); setRType(""); }}>
         <option value="">اختر الفريق...</option>
         {targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
       </Select>
-      {needType && (
+      {showType && (
         <div className="animate-expand mt-2">
-          <p className="mb-1.5 text-xs font-semibold text-slate-600">نوع الطلب للأبحاث <span className="text-red-500">*</span></p>
+          <p className="mb-1.5 text-xs font-semibold text-slate-600">نوع الطلب للأبحاث {needType ? <span className="text-red-500">*</span> : <span className="font-normal text-slate-400">(اختياري)</span>}</p>
           <div className="grid grid-cols-3 gap-1.5">
             {RESEARCH_REQUEST_TYPES.map((x) => (
-              <button key={x} type="button" onClick={() => setRType(x)} aria-pressed={rType === x}
+              <button key={x} type="button" onClick={() => setRType(rType === x && !needType ? "" : x)} aria-pressed={rType === x}
                 className={`rounded-lg border px-2 py-2 text-sm transition ${rType === x ? "border-amber-500 bg-amber-50 font-semibold text-amber-900" : "border-slate-200 text-slate-600 hover:border-slate-300"}`}>{x}</button>
             ))}
           </div>
@@ -312,7 +338,7 @@ function TransferCard({ targets, pending, busy, onSubmit }: {
       )}
       <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="سبب التحويل / ملاحظة (اختياري)" className="mt-2 min-h-[60px]" />
       <Button type="button" className="mt-2 w-full" disabled={pending || !teamId || (needType && !rType)} loading={busy}
-        onClick={() => onSubmit(teamId, note, target?.name ?? "", needType ? rType : undefined, () => { setTeamId(""); setNote(""); setRType(""); })}>تحويل</Button>
+        onClick={() => onSubmit(teamId, note, target?.name ?? "", showType && rType ? rType : undefined, () => { setTeamId(""); setNote(""); setRType(""); })}>تحويل</Button>
     </Card>
   );
 }
