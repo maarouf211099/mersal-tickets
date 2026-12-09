@@ -9,6 +9,7 @@ const g = globalThis as unknown as { __mersalTicketsBoot?: boolean };
 export async function bootstrap() {
   if (g.__mersalTicketsBoot) return;
   g.__mersalTicketsBoot = true;
+  const bootAt = new Date();   // اللي اتاخد قبل اللحظة دي إرساله مستحيل يكون لسه شغال (العملية القديمة وقفت)
 
   try {
     await seedTeams();
@@ -27,7 +28,7 @@ export async function bootstrap() {
 
   // مرة مع كل تشغيل: القرارات اللي اتاخدت من زرار التذكرة في آخر 30 يوم ومااتسجلتش في سيستم الحالات بتدخل الطابور
   setTimeout(() => {
-    backfillCaseDecisions()
+    backfillCaseDecisions(bootAt)
       .then((n) => { if (n) console.log(`[mersal-tickets] ${n} قرار/موافقة من التذاكر دخلوا طابور التسجيل في سيستم الحالات`); })
       .catch((err) => console.error("[mersal-tickets] case decision backfill failed:", err));
   }, 30_000).unref();

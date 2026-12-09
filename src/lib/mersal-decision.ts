@@ -87,7 +87,7 @@ export async function applyMersalDecision(
     decisionCommittee: d.committee || null, decisionSource: opts.source,
   };
 
-  let eventId: string | null = null;
+  let decisionEvent: { id: string; createdAt: Date } | null = null;
   await prisma.$transaction(async (tx) => {
     if (atDecisions) {
       await tx.ticketTeam.deleteMany({ where: { ticketId: ticket.id, teamId: decisions.id } });
@@ -110,7 +110,7 @@ export async function applyMersalDecision(
       },
     });
     await tx.ticketComment.create({ data: { ticketId: ticket.id, authorId, kind: "note", body } });
-    eventId = (await tx.ticketEvent.create({
+    decisionEvent = await tx.ticketEvent.create({
       data: {
         ticketId: ticket.id, actorId: actor.userId, action: "mersal_decision",
         metadata: {
@@ -122,16 +122,18 @@ export async function applyMersalDecision(
           ...(d.committee && { committee: d.committee }),
         },
       },
-      select: { id: true },
-    })).id;
+      select: { id: true, createdAt: true },
+    });
   });
+  const ev = decisionEvent as { id: string; createdAt: Date } | null;
 
   // قرار اتاخد هنا → «قرار» في ملف الحالة في سيستم الحالات (ولو فشل بيتعاد لوحده — case-sync.ts).
   // قرار جاي من هناك ما بيترجعش (علشان ما يتكررش)
   let warning: string | undefined;
   if (opts.source === "tickets") {
     ({ warning } = await syncCaseDecision({
-      kind: "decision", ticketId: ticket.id, ticketNumber: ticket.ticketNumber, caseCode: ticket.caseCode, eventId,
+      kind: "decision", ticketId: ticket.id, ticketNumber: ticket.ticketNumber, caseCode: ticket.caseCode,
+      eventId: ev?.id ?? null, decidedAt: ev?.createdAt ?? now,
       text: finalCaseText({ label, amount: d.amount, rate: d.rate, duration: d.duration, committee: d.committee, text: d.text }, ticket.ticketNumber, actor.name),
       committee: d.committee, by: actor.name, actorId: actor.userId,
     }));
@@ -173,7 +175,7 @@ export async function applyPreliminaryApproval(
   const newDeadline = slaDeadlineAfterTransfer(ticket.type as never, target.code, now);
   const body = `✅ موافقة مبدئية من قرارات مرسال\n${text}\n(التذكرة كملت لطبيب المتابعة — القرار النهائي هيتسجل هنا أول ما يتكتب)\n— ${opts.source === "cases" ? "من سيستم الحالات " : ""}بواسطة ${actor.name}`;
 
-  let eventId: string | null = null;
+  let decisionEvent: { id: string; createdAt: Date } | null = null;
   await prisma.$transaction(async (tx) => {
     await tx.ticketTeam.deleteMany({ where: { ticketId: ticket.id, teamId: decisions.id } });
     await tx.ticketTeam.upsert({
@@ -189,21 +191,23 @@ export async function applyPreliminaryApproval(
       },
     });
     await tx.ticketComment.create({ data: { ticketId: ticket.id, authorId, kind: "note", body } });
-    eventId = (await tx.ticketEvent.create({
+    decisionEvent = await tx.ticketEvent.create({
       data: {
         ticketId: ticket.id, actorId: actor.userId, action: "mersal_preliminary",
         metadata: { to: target.name, comment: text, source: opts.source, ...(opts.source === "cases" && { by: actor.name }) },
       },
-      select: { id: true },
-    })).id;
+      select: { id: true, createdAt: true },
+    });
   });
+  const ev = decisionEvent as { id: string; createdAt: Date } | null;
 
   // موافقة من هنا → «قرار» في ملف الحالة في سيستم الحالات (ولو فشلت بتتعاد لوحدها — case-sync.ts).
   // اللي جاية من هناك ما بترجعش علشان ما تتكررش
   let warning: string | undefined;
   if (opts.source === "tickets") {
     ({ warning } = await syncCaseDecision({
-      kind: "preliminary", ticketId: ticket.id, ticketNumber: ticket.ticketNumber, caseCode: ticket.caseCode, eventId,
+      kind: "preliminary", ticketId: ticket.id, ticketNumber: ticket.ticketNumber, caseCode: ticket.caseCode,
+      eventId: ev?.id ?? null, decidedAt: ev?.createdAt ?? now,
       text: prelimCaseText(text, ticket.ticketNumber, actor.name), by: actor.name, actorId: actor.userId,
     }));
   }

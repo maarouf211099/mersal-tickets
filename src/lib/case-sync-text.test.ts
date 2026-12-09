@@ -73,3 +73,18 @@ test("a later decision or a late sync event doesn't count for an earlier decisio
   // ترتيب الأحداث في الدخل مايفرقش
   assert.deepEqual(unsyncedDecisions([...events].reverse()).map((e) => e.id).sort(), ["p1", "p2"]);
 });
+
+test("sync events that carry the decision's eventId are matched by id, not by time", () => {
+  const events = [
+    // P1 فشلت واتعادت؛ D2 اتقطع إرساله (مفيش حدث بتاعه) — و«اتسجل» بتاع P1 وقع بعد D2 بثواني
+    ev("p1", "t1", "mersal_preliminary", 0, { source: "tickets" }),
+    ev("f1", "t1", "case_decision_sync_failed", 0, { eventId: "p1", queued: true }),
+    ev("d2", "t1", "mersal_decision", 2, { source: "tickets" }),
+    ev("s1", "t1", "case_decision_synced", 2, { eventId: "p1", retry: 2 }),
+    // P3 اتسجلت بعد إعادة بعد ساعة (بره الشباك) — بالـ eventId تتحسب اتسجلت
+    ev("p3", "t3", "mersal_preliminary", 0, { source: "tickets" }),
+    ev("f3", "t3", "case_decision_sync_failed", 0, { eventId: "p3" }),
+    ev("s3", "t3", "case_decision_synced", 60, { eventId: "p3", retry: 4 }),
+  ];
+  assert.deepEqual(unsyncedDecisions(events).map((e) => e.id), ["d2"]);
+});

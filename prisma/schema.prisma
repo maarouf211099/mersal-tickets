@@ -305,6 +305,7 @@ model TicketEvent {
 
 // قرار / موافقة مبدئية اتاخدت هنا ومستنية تتسجل «قرار» في ملف الحالة في سيستم الحالات (src/lib/case-sync.ts):
 // اللي فشل إرساله بيتعاد لوحده (2 / 5 / 15 / 30 دقيقة وبعدين كل ساعة — لحد 7 أيام). eventId = حدث القرار نفسه (مايتحطش مرتين)
+// decidedAt = وقت القرار الأصلي (بيتبعت معاه، فاللي يوصل متأخر يتسجل في مكانه الصح). gaveUpAt = بطّل يتعاد (7 أيام أو رفض نهائي)
 model CaseDecisionSync {
   id           String    @id @default(cuid())
   ticketId     String
@@ -315,10 +316,12 @@ model CaseDecisionSync {
   text         String
   committee    String?
   by           String?
+  decidedAt    DateTime?
   attempts     Int       @default(0)
   lastError    String?
   nextAt       DateTime  @default(now())
   doneAt       DateTime?
+  gaveUpAt     DateTime?
   createdAt    DateTime  @default(now())
 
   @@index([doneAt, nextAt])

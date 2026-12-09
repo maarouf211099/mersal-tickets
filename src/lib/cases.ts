@@ -174,8 +174,9 @@ export class CaseDecisionRejected extends Error {
   readonly permanent = true;
 }
 
+// meta.at = وقت القرار الأصلي — سيستم الحالات بيسجّل التعليق بيه (اللي بيوصل متأخر مايبانش كأنه «آخر قرار»)
 export async function pushCaseDecision(
-  code: string, text: string, meta: { ticketNumber?: string; by?: string; committee?: string } = {},
+  code: string, text: string, meta: { ticketNumber?: string; by?: string; committee?: string; at?: Date | null } = {},
 ): Promise<{ duplicate?: boolean }> {
   if (!caseDecisionSyncEnabled()) throw new Error("ربط سيستم الحالات غير مفعّل على السيرفر (CASES_URL + CASES_WEBHOOK_SECRET)");
   const secret = process.env.CASES_WEBHOOK_SECRET?.trim() ?? "";
@@ -183,9 +184,11 @@ export async function pushCaseDecision(
   if (secret) {
     const { status, j } = await casesPost("/api/integrations/ticket-decision", { "x-integration-secret": secret }, {
       code, text, ticketNumber: meta.ticketNumber ?? "", by: meta.by ?? "", committee: meta.committee ?? "",
+      ...(meta.at && { at: meta.at.toISOString() }),
     });
     if (status !== 404 || !key) {
-      if (status === 401) throw new Error(j.error || "سيستم الحالات رفض السر المشترك — CASES_WEBHOOK_SECRET هنا لازم يبقى زي TICKETS_WEBHOOK_SECRET هناك");
+      // رسالتنا إحنا (مش رسالة سيستم الحالات) — علشان اسم المتغيّر يبقى صح من ناحية التذاكر
+      if (status === 401) throw new Error("سيستم الحالات رفض السر المشترك — CASES_WEBHOOK_SECRET في نظام التذاكر لازم يبقى زي TICKETS_WEBHOOK_SECRET في سيستم الحالات");
       if (status === 404) throw new Error("سيستم الحالات لسه نسخة قديمة من غير تسجيل القرارات بالسر المشترك — هيتعاد بعد ما يتحدّث");
       if (status === 400) throw new CaseDecisionRejected(`سيستم الحالات رفض القرار: ${j.error || "بيانات غير صحيحة"}`);
       if (status < 200 || status >= 300 || !j.ok) throw new Error(j.error || `سيستم الحالات رجّع خطأ (${status})`);
@@ -193,7 +196,11 @@ export async function pushCaseDecision(
     }
     // 404 = سيستم الحالات لسه نسخة قديمة → بالمفتاح زي الأول
   }
+  const oldCases = !!secret;   // وصلنا هنا بعد 404 على اللينك الجديد
   const { status, j } = await casesPost(`/api/cases/${encodeURIComponent(code)}/comments`, { "x-api-key": key }, { type: "qarar", text });
+  if (status === 403 && oldCases) {
+    throw new Error("سيستم الحالات لسه نسخة قديمة (مافيهاش تسجيل القرارات بالسر المشترك) والمفتاح مارضيش يكتب — هيتعاد لوحده بعد ما سيستم الحالات يتحدّث");
+  }
   if (status === 403) {
     // سيستم الحالات بيرد 403 في حالتين: المفتاح قراءة بس، أو صاحب المفتاح مالوش صلاحية إضافة تعليقات
     throw new Error(/للقراءة/.test(j.error ?? "")

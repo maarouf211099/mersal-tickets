@@ -9,10 +9,12 @@ CREATE TABLE "CaseDecisionSync" (
     "text" TEXT NOT NULL,
     "committee" TEXT,
     "by" TEXT,
+    "decidedAt" TIMESTAMP(3),
     "attempts" INTEGER NOT NULL DEFAULT 0,
     "lastError" TEXT,
     "nextAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "doneAt" TIMESTAMP(3),
+    "gaveUpAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "CaseDecisionSync_pkey" PRIMARY KEY ("id")

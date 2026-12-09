@@ -54,14 +54,22 @@ const SYNC_ACTIONS = new Set(["case_decision_synced", "case_decision_sync_failed
 const time = (d: Date | string) => new Date(d).getTime();
 
 // القرارات والموافقات اللي اتاخدت من زرار التذكرة (source = tickets) ومااتسجلتش في سيستم الحالات.
-// كل قرار بيتبعه حدث إرسال (اتسجل / فشل) في نفس الطلب: لو أول حدث إرسال بعده — قبل أي قرار تاني على نفس التذكرة
-// وفي خلال windowMs — مش «اتسجل» (فشل، أو مفيش محاولة خالص) يبقى القرار ده فات.
+// أحداث الإرسال الجديدة فيها eventId القرار: «اتسجل» بنفس الـ eventId (حتى لو بعد إعادة) = اتسجل.
+// القديمة (من غير eventId): كل قرار بيتبعه حدث إرسال في نفس الطلب — لو أول حدث إرسال بعده (قبل أي قرار تاني على نفس التذكرة
+// وفي خلال windowMs، ومش بتاع قرار تاني) مش «اتسجل» (فشل، أو مفيش محاولة خالص) يبقى القرار ده فات.
+const evId = (e: EventLite) => {
+  const m = (e.metadata ?? {}) as Record<string, unknown>;
+  return typeof m.eventId === "string" ? m.eventId : null;
+};
 export function unsyncedDecisions<T extends EventLite>(events: T[], windowMs = 5 * 60_000): T[] {
   const byTicket = new Map<string, T[]>();
+  const syncedIds = new Set<string>();
   for (const e of events) {
     const list = byTicket.get(e.ticketId);
     if (list) list.push(e);
     else byTicket.set(e.ticketId, [e]);
+    const id = e.action === "case_decision_synced" ? evId(e) : null;
+    if (id) syncedIds.add(id);
   }
   const out: T[] = [];
   // نفس اللحظة بالظبط: القرار قبل حدث الإرسال بتاعه
@@ -72,12 +80,17 @@ export function unsyncedDecisions<T extends EventLite>(events: T[], windowMs = 5
       if (!DECISION_ACTIONS.has(e.action)) return;
       const m = (e.metadata ?? {}) as Record<string, unknown>;
       if (m.source !== "tickets") return;
+      if (syncedIds.has(e.id)) return;
       const t0 = time(e.createdAt);
       let synced = false;
       for (let j = i + 1; j < list.length; j++) {
         const x = list[j];
         if (time(x.createdAt) - t0 > windowMs || DECISION_ACTIONS.has(x.action)) break;
-        if (SYNC_ACTIONS.has(x.action)) { synced = x.action === "case_decision_synced"; break; }
+        if (!SYNC_ACTIONS.has(x.action)) continue;
+        const xid = evId(x);
+        if (xid && xid !== e.id) continue;   // حدث إرسال بتاع قرار تاني (مثلًا إعادة اتسجلت في نفس الوقت)
+        synced = x.action === "case_decision_synced";
+        break;
       }
       if (!synced) out.push(e);
     });
