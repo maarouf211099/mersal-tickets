@@ -4,7 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isRestricted, isManager } from "@/lib/access";
 import { buildTicketWhere, type TicketFilters } from "@/lib/ticket-filters";
-import { SOURCE_LABELS, TYPE_LABELS, hasSla, slaState, type TicketType } from "@/lib/workflow";
+import { SOURCE_LABELS, STAGE_LABELS, TYPE_LABELS, hasSla, slaState, type StageKey, type TicketType } from "@/lib/workflow";
 import { SlaBadge, StatusBadge, TeamChip, TypeBadge } from "@/components/ui/badge";
 import { SlaCountdown } from "@/components/tickets/sla-countdown";
 import { Input, Select } from "@/components/ui/form";
@@ -47,6 +47,7 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
         assignedTo: { select: { fullName: true } },
         createdBy: { select: { fullName: true } },
         _count: { select: { attachments: true, comments: true } },
+        stages: { where: { endedAt: null }, orderBy: { dueAt: "asc" }, select: { stage: true, dueAt: true } },
       },
     }),
     prisma.team.findMany({
@@ -222,6 +223,12 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
                 {t.teams.filter((x) => x.access === "holder").map((x) => <TeamChip key={x.teamId} name={x.team.name} color={x.team.color} />)}
                 <StatusBadge status={t.status} />
                 <SlaBadge state={sla} />
+                {t.slaClass && <span className="rounded-md bg-ink-800 px-1.5 py-0.5 text-[11px] font-extrabold text-white">{t.slaClass}</span>}
+                {t.stages.map((st) => (
+                  <span key={st.stage} className="inline-flex items-center gap-1 rounded-md bg-ink-800/[0.06] px-1.5 py-0.5 text-[11px] font-semibold text-ink-800">
+                    {STAGE_LABELS[st.stage as StageKey] ?? st.stage} <SlaCountdown deadline={st.dueAt.toISOString()} />
+                  </span>
+                ))}
                 {researchCol && t.researchRequestType && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">🔬 {t.researchRequestType}</span>}
               </div>
               <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-slate-500">
@@ -274,7 +281,10 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
                     {t.ticketNumber}{t._count.attachments > 0 && ` · 📎${t._count.attachments}`}{t._count.comments > 0 && ` · 💬${t._count.comments}`}
                   </div>
                 </td>
-                <td><TypeBadge type={t.type} /></td>
+                <td>
+                  <TypeBadge type={t.type} />
+                  {t.slaClass && <span className="mr-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-md bg-ink-800 px-1 text-[11px] font-extrabold text-white" title={`تصنيف الـSLA: ${t.slaClass}`}>{t.slaClass}</span>}
+                </td>
                 {researchCol && (
                   <td>{t.researchRequestType
                     ? <span className="whitespace-nowrap rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">{t.researchRequestType}</span>
@@ -297,6 +307,11 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
                 <td><StatusBadge status={t.status} /></td>
                 <td>
                   <div className="flex w-36 flex-col gap-1">
+                    {t.stages.map((st) => (
+                      <span key={st.stage} className="flex items-center justify-between gap-1 rounded-md bg-ink-800/[0.06] px-1.5 py-0.5 text-[11px] font-semibold text-ink-800">
+                        {STAGE_LABELS[st.stage as StageKey] ?? st.stage} <SlaCountdown deadline={st.dueAt.toISOString()} />
+                      </span>
+                    ))}
                     <SlaBadge state={sla} />
                     {t.status === "pending" && hasSla(t) && (
                       <>

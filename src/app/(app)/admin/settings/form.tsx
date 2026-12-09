@@ -5,10 +5,11 @@ import { saveSettings } from "@/actions/admin";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select, Textarea } from "@/components/ui/form";
 import { toast } from "@/components/ui/toast";
-import { TYPE_LABELS, minutesLabel, type TicketType } from "@/lib/workflow";
+import { TYPE_LABELS, minutesLabel, type TicketType, SLA_CLASSES, SLA_CLASS_LABELS, type StageSla } from "@/lib/workflow";
 
 type S = {
   sla: Record<TicketType, number>;
+  stageSla: StageSla;
   closeCategories: string[];
   donationCloseCategories: string[];
   announcement: { text: string; tone: "info" | "warning" | "danger"; active: boolean };
@@ -26,6 +27,14 @@ export function SettingsForm({ initial }: { initial: S }) {
     const m = initial.sla[key];
     return [key, m % 60 === 0 ? { n: String(m / 60), unit: "h" } : { n: String(m), unit: "m" }];
   })) as Record<TicketType, { n: string; unit: string }>);
+  // مهلة مراحل الطوارئ بالساعات (بتتخزن بالدقايق)
+  const [stage, setStage] = useState(() => ({
+    A: { research: String(initial.stageSla.A.research / 60), decisions: String(initial.stageSla.A.decisions / 60) },
+    B: { research: String(initial.stageSla.B.research / 60), decisions: String(initial.stageSla.B.decisions / 60) },
+    C: { research: String(initial.stageSla.C.research / 60), decisions: String(initial.stageSla.C.decisions / 60) },
+    followup: String(initial.stageSla.followup / 60),
+  }));
+  const hrs = (v: string) => Math.round(Number(v) * 60);
   const [cats, setCats] = useState(initial.closeCategories);
   const [dcats, setDcats] = useState(initial.donationCloseCategories);
   const [ann, setAnn] = useState(initial.announcement);
@@ -36,6 +45,12 @@ export function SettingsForm({ initial }: { initial: S }) {
     start(async () => {
       const r = await saveSettings({
         sla: { emergency: minutes("emergency"), new_case: minutes("new_case"), follow_up: minutes("follow_up") },
+        stageSla: {
+          A: { research: hrs(stage.A.research), decisions: hrs(stage.A.decisions) },
+          B: { research: hrs(stage.B.research), decisions: hrs(stage.B.decisions) },
+          C: { research: hrs(stage.C.research), decisions: hrs(stage.C.decisions) },
+          followup: hrs(stage.followup),
+        },
         closeCategories: cats, donationCloseCategories: dcats, announcement: ann,
       });
       if (!r.ok) { toast(r.error, "error"); return; }
@@ -64,6 +79,30 @@ export function SettingsForm({ initial }: { initial: S }) {
           ))}
         </div>
         <p className="mt-3 text-xs text-slate-500">ملاحظة: تذكرة الطوارئ المحوَّلة إلى «التسجيل والاتصال الخارجي» تبقى مهلتها 48 ساعة من وقت التحويل.</p>
+      </section>
+
+      <section className="card p-5">
+        <h2 className="mb-1 font-bold text-slate-900">🅰️ مهلة مراحل الطوارئ بالتصنيف (A / B / C)</h2>
+        <p className="mb-4 text-sm text-slate-500">طبيب الخط الساخن بيحدد التصنيف. المهلة بالساعات العادية، وبتتعدّ لكل فريق من وصول التذكرة له. التعديل بيطبّق على المراحل اللي تبدأ بعد الحفظ.</p>
+        <div className="overflow-x-auto">
+          <table className="data-table min-w-[520px]">
+            <thead><tr><th>التصنيف</th><th>الأبحاث (ساعة)</th><th>القرارات (ساعة)</th><th>الإجمالي</th></tr></thead>
+            <tbody>
+              {SLA_CLASSES.map((c) => (
+                <tr key={c}>
+                  <td className="font-semibold">{SLA_CLASS_LABELS[c]}</td>
+                  <td><Input type="number" min={1} step="0.5" dir="ltr" className="w-28" aria-label={`الأبحاث ${c}`} value={stage[c].research} onChange={(e) => setStage({ ...stage, [c]: { ...stage[c], research: e.target.value } })} /></td>
+                  <td><Input type="number" min={1} step="0.5" dir="ltr" className="w-28" aria-label={`القرارات ${c}`} value={stage[c].decisions} onChange={(e) => setStage({ ...stage, [c]: { ...stage[c], decisions: e.target.value } })} /></td>
+                  <td className="font-semibold text-ink-800">{(Number(stage[c].research) || 0) + (Number(stage[c].decisions) || 0)} ساعة</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="mt-3 flex items-center gap-2 text-sm text-slate-700">
+          طبيب المتابعة بعد القرار:
+          <Input type="number" min={0.5} step="0.5" dir="ltr" className="w-24" aria-label="طبيب المتابعة" value={stage.followup} onChange={(e) => setStage({ ...stage, followup: e.target.value })} /> ساعة
+        </div>
       </section>
 
       <CatEditor title="✅ أسباب إغلاق التذكرة" desc="القائمة التي يختار منها الموظف عند الإغلاق. الترتيب هنا هو ترتيب ظهورها." items={cats} setItems={setCats} />

@@ -2,7 +2,7 @@ import "server-only";
 // أنواع من غير مهلة — مش بتدخل في نسبة الالتزام
 const NO_SLA_TYPES = new Set<string>(["device_request", "donation"]);
 import { prisma } from "./prisma";
-import { SOURCE_LABELS, TYPE_LABELS, type TicketSource, type TicketType } from "./workflow";
+import { SOURCE_LABELS, TYPE_LABELS, type TicketSource, type TicketType, SLA_CLASSES, STAGE_KEYS, STAGE_LABELS } from "./workflow";
 
 const CAIRO = "Africa/Cairo";
 const dayKey = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: CAIRO }).format(d);
@@ -132,7 +132,24 @@ export async function buildReport(r: Range) {
   const activeIds = new Set(byUser.map((u) => u.id));
   const idleUsers = users.filter((u) => u.isActive && !activeIds.has(u.id)).length;
 
-  return { kpi, days, byType, bySource, byCloseCategory, byTeam, byUser, idleUsers };
+  // ── مهلة مراحل الطوارئ بالتصنيف (A/B/C): اللي خلصت في الفترة + المفتوحة دلوقتي
+  const stageRows = await prisma.ticketStage.findMany({
+    where: { OR: [{ endedAt: inRange }, { endedAt: null }] },
+    select: { stage: true, slaClass: true, startedAt: true, dueAt: true, endedAt: true },
+  });
+  const byStage = SLA_CLASSES.flatMap((c) => STAGE_KEYS.map((k) => {
+    const rows = stageRows.filter((x) => x.slaClass === c && x.stage === k);
+    const done = rows.filter((x) => x.endedAt), open = rows.filter((x) => !x.endedAt);
+    const onTime = done.filter((x) => x.endedAt! <= x.dueAt).length;
+    return {
+      slaClass: c, stage: k, label: STAGE_LABELS[k],
+      done: done.length, onTime, pct: done.length ? Math.round((onTime / done.length) * 100) : null,
+      avgHours: done.length ? hours(avg(done.map((x) => x.endedAt!.getTime() - x.startedAt.getTime()))) : null,
+      open: open.length, openLate: open.filter((x) => x.dueAt < now).length,
+    };
+  })).filter((x) => x.done || x.open);
+
+  return { kpi, days, byType, bySource, byCloseCategory, byTeam, byUser, idleUsers, byStage };
 }
 
 export type Report = Awaited<ReturnType<typeof buildReport>>;

@@ -1,5 +1,8 @@
 import { notFound } from "next/navigation";
 import { casesEnabled } from "@/lib/cases";
+import { syncStageSla } from "@/lib/stage-sla";
+import { StageSlaCard } from "@/components/tickets/stage-sla-card";
+import { isSlaClass } from "@/lib/workflow";
 import { CaseHistoryCard } from "@/components/tickets/case-history";
 import { prisma } from "@/lib/prisma";
 import { getTicketForView } from "@/actions/tickets";
@@ -28,11 +31,14 @@ export const dynamic = "force-dynamic";
 
 export default async function TicketDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  // مهلة المراحل تتظبط على وضع التذكرة قبل العرض (لو ليها تصنيف A/B/C)
+  await syncStageSla(id).catch(() => {});
   const view = await getTicketForView(id);
   if (!view) notFound();
   const { ticket, perms, user } = view;
 
   const holders = ticket.teams.filter((t) => t.access === "holder");
+  const stageRows = ticket.slaClass ? await prisma.ticketStage.findMany({ where: { ticketId: ticket.id }, orderBy: { startedAt: "asc" } }) : [];
   // تذكرة تبرع عيني: بياناتها في جدول Donation
   const don = ticket.type === "donation" ? await prisma.donation.findUnique({ where: { ticketId: ticket.id } }) : null;
   const donSource = don ? await prisma.team.findUnique({ where: { code: don.sourceCode }, select: { name: true } }) : null;
@@ -250,6 +256,12 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
           )}
           </div>
         </div>
+
+        {isSlaClass(ticket.slaClass) && (
+          <StageSlaCard ticketId={ticket.id} slaClass={ticket.slaClass} now={new Date().toISOString()}
+            canChange={ticket.status === "pending" && (isManager(user) || user.teamCodes.includes(TEAM.HOTLINE_DOCTOR))}
+            stages={stageRows.map((s) => ({ id: s.id, stage: s.stage, startedAt: s.startedAt.toISOString(), dueAt: s.dueAt.toISOString(), endedAt: s.endedAt?.toISOString() ?? null }))} />
+        )}
 
         {casesEnabled() && ticket.caseCode?.trim() && <CaseHistoryCard ticketId={ticket.id} caseCode={ticket.caseCode.trim()} />}
 

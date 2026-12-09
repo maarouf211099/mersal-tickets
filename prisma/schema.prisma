@@ -201,6 +201,8 @@ model Ticket {
 
   // مسار الهوت لاين دكتور
   triageLevel         TriageLevel?
+  // تصنيف الـSLA من طبيب الخط الساخن: A عاجل جدًا / B عاجل / C حجوزات داخلية (مع طارئة/عاجلة مش بدالها)
+  slaClass            String?
   researchDecision    ResearchDecision?
   researchDecidedAt   DateTime?
   researchDecidedById String?
@@ -235,6 +237,7 @@ model Ticket {
   ambulanceRequests AmbulanceRequest[]
   deviceRequest     DeviceRequest?
   donation          Donation?
+  stages            TicketStage[]
   devicesWith       Device[]           @relation("DeviceCurrentTicket")
   deviceEvents      DeviceEvent[]
   caseDecisionSyncs CaseDecisionSync[]
@@ -580,4 +583,22 @@ model Donation {
   updatedAt    DateTime @updatedAt
 
   @@index([sourceCode])
+}
+
+// مهلة كل مرحلة في تذكرة ليها تصنيف SLA: research (الأبحاث) / decisions (القرارات) / followup (طبيب المتابعة بعد القرار)
+// كل وصول للمرحلة = صف. endedAt فاضي = المرحلة لسه شغالة. الساعات عادية (24/7).
+model TicketStage {
+  id         String    @id @default(cuid())
+  ticketId   String
+  ticket     Ticket    @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  stage      String
+  slaClass   String
+  startedAt  DateTime
+  dueAt      DateTime
+  endedAt    DateTime?
+  notifiedAt DateTime?
+
+  // نفس المرحلة بنفس وقت البداية ما تتسجلش مرتين (لو حركتين اتنفذوا في نفس اللحظة)
+  @@unique([ticketId, stage, startedAt])
+  @@index([endedAt, dueAt])
 }

@@ -11,7 +11,7 @@ export function describeEvent(action: string, metadata: unknown): string {
     case "created": return `أُنشئت التذكرة وحُوِّلت إلى ${m.to}`;
     case "transferred": return withNote(
       `حُوِّلت من ${list(m.from) || "—"} إلى ${m.to}${m.researchType ? ` (${m.researchType})` : ""}${m.slaHours ? ` — مهلة الإنجاز أصبحت ${m.slaHours} ساعة من وقت التحويل` : ""}`, m.note);
-    case "triaged": return withNote(`صنّفها طبيب الخط الساخن حالةً ${m.level === "urgent" ? "عاجلة" : "طارئة"} ← ${list(m.to)}`, m.note);
+    case "triaged": return withNote(`صنّفها طبيب الخط الساخن حالةً ${m.level === "urgent" ? "عاجلة" : "طارئة"}${m.slaClass ? ` — تصنيف ${m.slaClass}` : ""} ← ${list(m.to)}`, m.note);
     case "research_accepted": return withNote(`قبلت الأبحاث الحالة ← ${list(m.to)}`, m.comment);
     case "mersal_decision": return withNote(`${m.source === "cases" ? `🗂️ من سيستم الحالات${m.by ? ` (${m.by})` : ""} — ` : ""}قرار مرسال: ${m.label ?? ""}${m.amount ? ` (المساهمة: ${m.amount} — المعدل: ${m.rate ?? "—"}${m.rate && m.duration ? ` — مدة القرار: ${m.duration}` : ""})` : ""} ← ${m.to ?? ""}`, m.comment);
     case "mersal_preliminary": return withNote(`${m.source === "cases" ? `🗂️ من سيستم الحالات${m.by ? ` (${m.by})` : ""} — ` : ""}✅ موافقة مبدئية من قرارات مرسال ← ${m.to ?? ""} (القرار النهائي لسه)`, m.comment);
@@ -20,6 +20,8 @@ export function describeEvent(action: string, metadata: unknown): string {
       ? `⚠️ القرار ماتسجلش في سيستم الحالات نهائيًا (${m.code ?? ""}): ${m.error ?? ""} — سجّله يدوي في ملف الحالة`
       : `القرار ماتسجلش في سيستم الحالات (${m.code ?? ""}): ${m.error ?? ""}${m.queued ? " — هيتعاد لوحده" : ""}`;
     case "bulk_assigned": return `أُسندت إلى ${m.to ?? "—"} (توزيع جماعي)`;
+    case "stage_sla_breached": return `⏰ عدّت مهلة ${m.label ?? ""} (تصنيف ${m.slaClass ?? ""})`;
+    case "sla_class_changed": return `تصنيف الـSLA اتغيّر من ${m.from ?? "—"} إلى ${m.to ?? "—"}`;
     case "research_rejected": return withNote("رفضت الأبحاث الحالة وأُغلقت التذكرة", m.comment);
     case "closed": return withNote(`${m.source === "cases" ? `🗂️ من سيستم الحالات${m.by ? ` (${m.by})` : ""} — ` : ""}أُغلقت التذكرة${m.category ? ` — ${m.category}` : ""}`, m.reason);
     case "received": {

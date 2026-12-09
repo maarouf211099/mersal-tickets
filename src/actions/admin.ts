@@ -226,11 +226,18 @@ export async function saveTeam(teamId: string | null, input: unknown): Promise<R
 }
 
 // ─── إعدادات النظام ───────────────────────────────────────
+const stageMin = z.number({ message: "مهلة مرحلة غير صحيحة" }).int().min(1, "مهلة المرحلة لازم ساعة على الأقل").max(43200);
 const settingsSchema = z.object({
   sla: z.object({
     emergency: z.number().int().min(1).max(43200),
     new_case: z.number().int().min(1).max(43200),
     follow_up: z.number().int().min(1).max(43200),
+  }),
+  stageSla: z.object({
+    A: z.object({ research: stageMin, decisions: stageMin }),
+    B: z.object({ research: stageMin, decisions: stageMin }),
+    C: z.object({ research: stageMin, decisions: stageMin }),
+    followup: stageMin,
   }),
   closeCategories: z.array(z.string().trim().min(2, "سبب الإغلاق قصير").max(80)).min(1, "لازم سبب إغلاق واحد على الأقل").max(40),
   donationCloseCategories: z.array(z.string().trim().min(2, "سبب الإغلاق قصير").max(80)).min(1, "لازم سبب إغلاق واحد على الأقل للتبرعات").max(40),
@@ -250,7 +257,7 @@ export async function saveSettings(input: unknown): Promise<Result> {
     const cats = [...new Set(d.closeCategories)];
     const ann = { ...d.announcement, active: d.announcement.active && !!d.announcement.text };
     const dcats = [...new Set(d.donationCloseCategories)];
-    const rows: [string, object][] = [["sla", d.sla], ["closeCategories", cats], ["donationCloseCategories", dcats], ["announcement", ann]];
+    const rows: [string, object][] = [["sla", d.sla], ["stageSla", d.stageSla], ["closeCategories", cats], ["donationCloseCategories", dcats], ["announcement", ann]];
     await prisma.$transaction(rows.map(([key, value]) =>
       prisma.setting.upsert({ where: { key }, update: { value }, create: { key, value } })));
     await logSystem(me.id, "settings_updated", { sla: d.sla, closeCategories: cats.length, announcement: ann.active ? ann.text : null });

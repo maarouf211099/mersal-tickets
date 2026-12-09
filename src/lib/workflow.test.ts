@@ -94,3 +94,48 @@ test("mentions", () => {
   assert.deepEqual(parseMentions("@ahmed.atef شوف دي ومعاك @Sara_1."), ["ahmed.atef", "sara_1"]);
   assert.deepEqual(parseMentions("mail me at x@y.com"), []);
 });
+
+// ─── SLA الطوارئ بالتصنيف ───
+import { planStages, stageMinutes, STAGE_SLA_MINUTES } from "./workflow.ts";
+
+test("stage SLA totals match the document: A=8h, B=24h, C=48h, follow-up 1h", () => {
+  for (const [c, total] of [["A", 8], ["B", 24], ["C", 48]] as const) {
+    assert.equal((stageMinutes(c, "research") + stageMinutes(c, "decisions")) / 60, total);
+  }
+  assert.equal(stageMinutes("A", "followup"), 60);
+  assert.equal(STAGE_SLA_MINUTES.B.research, 16 * 60);
+});
+
+test("stage plan: research → back to emergency keeps the clock → decisions → follow-up hour", () => {
+  const T = (h: number) => new Date(Date.UTC(2026, 11, 9, h));
+  const base = { closed: false, closedAt: null, finalDecisionAt: null, prelimPending: false };
+  // وصلت الأبحاث: تبدأ مرحلة الأبحاث من وقت الوصول
+  let p = planStages({ ...base, holderCodes: [TEAM.RESEARCH], visitAt: { [TEAM.RESEARCH]: T(1) }, stages: [] }, T(2));
+  assert.deepEqual(p, { end: [], start: [{ stage: "research", at: T(1) }] });
+  const research = { stage: "research", startedAt: T(1), endedAt: null as Date | null };
+  // رجعت للطوارئ: العدّ يكمل (مفيش قفل ولا بداية جديدة)
+  p = planStages({ ...base, holderCodes: [TEAM.EMERGENCY_HOTLINE], visitAt: { [TEAM.RESEARCH]: T(1) }, stages: [research] }, T(3));
+  assert.deepEqual(p, { end: [], start: [] });
+  // رجعت للأبحاث تاني: نفس المرحلة مكمّلة
+  p = planStages({ ...base, holderCodes: [TEAM.RESEARCH], visitAt: { [TEAM.RESEARCH]: T(4) }, stages: [research] }, T(4));
+  assert.deepEqual(p, { end: [], start: [] });
+  // راحت القرارات: الأبحاث تتقفل والقرارات تبدأ من وصولها
+  p = planStages({ ...base, holderCodes: [TEAM.MERSAL_DECISIONS], visitAt: { [TEAM.RESEARCH]: T(4), [TEAM.MERSAL_DECISIONS]: T(5) }, stages: [research] }, T(5));
+  assert.deepEqual(p, { end: [{ stage: "research", at: T(5) }], start: [{ stage: "decisions", at: T(5) }] });
+  const done = { ...research, endedAt: T(5) }, dec = { stage: "decisions", startedAt: T(5), endedAt: null as Date | null };
+  // موافقة مبدئية والتذكرة عند طبيب المتابعة: مهلة القرارات لسه شغالة ومفيش ساعة متابعة
+  p = planStages({ ...base, prelimPending: true, holderCodes: [TEAM.FOLLOWUP_DOCTOR], visitAt: { [TEAM.MERSAL_DECISIONS]: T(5) }, stages: [done, dec] }, T(6));
+  assert.deepEqual(p, { end: [], start: [] });
+  // القرار النهائي (تكفل): القرارات تتقفل وقت القرار وتبدأ ساعة طبيب المتابعة منه
+  p = planStages({ ...base, finalDecisionAt: T(7), holderCodes: [TEAM.FOLLOWUP_DOCTOR], visitAt: { [TEAM.MERSAL_DECISIONS]: T(5) }, stages: [done, dec] }, T(8));
+  assert.deepEqual(p, { end: [{ stage: "decisions", at: T(7) }], start: [{ stage: "followup", at: T(7) }] });
+  // استبعاد (راحت Admin الطوارئ): القرارات تتقفل ومفيش ساعة متابعة
+  p = planStages({ ...base, finalDecisionAt: T(7), holderCodes: [TEAM.EMERGENCY_ADMIN], visitAt: { [TEAM.MERSAL_DECISIONS]: T(5) }, stages: [done, dec] }, T(8));
+  assert.deepEqual(p, { end: [{ stage: "decisions", at: T(7) }], start: [] });
+  // إعادة مناقشة: رجعت الأبحاث بعد ما مرحلتها اتقفلت → مرحلة أبحاث جديدة
+  p = planStages({ ...base, holderCodes: [TEAM.RESEARCH], visitAt: { [TEAM.RESEARCH]: T(9) }, stages: [done] }, T(9));
+  assert.deepEqual(p, { end: [], start: [{ stage: "research", at: T(9) }] });
+  // قفل التذكرة بيقفل أي مرحلة مفتوحة بوقت القفل
+  p = planStages({ ...base, closed: true, closedAt: T(6), holderCodes: [TEAM.RESEARCH], visitAt: { [TEAM.RESEARCH]: T(1) }, stages: [research] }, T(10));
+  assert.deepEqual(p, { end: [{ stage: "research", at: T(6) }], start: [] });
+});

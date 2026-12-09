@@ -374,3 +374,80 @@ export const DONATION_CLOSE_CATEGORIES = [
   "مكررة",
   "أخرى",
 ];
+
+// ─── SLA الطوارئ بالتصنيف (A / B / C) ───────────────────
+// الطبيب بيحدد التصنيف وقت التصنيف الطبي. لكل تصنيف مهلة للأبحاث ومهلة للقرارات (ساعات عادية 24/7)،
+// كل واحدة بتتعدّ من وصول التذكرة للفريق، وبعد القرار ساعة لطبيب المتابعة.
+export type SlaClass = "A" | "B" | "C";
+export const SLA_CLASSES: SlaClass[] = ["A", "B", "C"];
+export const SLA_CLASS_LABELS: Record<SlaClass, string> = { A: "A — عاجل جدًا", B: "B — عاجل", C: "C — حجوزات داخلية" };
+export type StageKey = "research" | "decisions" | "followup";
+export const STAGE_KEYS: StageKey[] = ["research", "decisions", "followup"];
+export const STAGE_LABELS: Record<StageKey, string> = { research: "الأبحاث", decisions: "القرارات", followup: "طبيب المتابعة" };
+export const STAGE_TEAM: Record<StageKey, string> = { research: TEAM.RESEARCH, decisions: TEAM.MERSAL_DECISIONS, followup: TEAM.FOLLOWUP_DOCTOR };
+export type StageSla = { A: { research: number; decisions: number }; B: { research: number; decisions: number }; C: { research: number; decisions: number }; followup: number };
+// بالدقايق — الإجمالي: A = 8 ساعات، B = 24 ساعة، C = 48 ساعة
+export const STAGE_SLA_MINUTES: StageSla = {
+  A: { research: 5 * 60, decisions: 3 * 60 },
+  B: { research: 16 * 60, decisions: 8 * 60 },
+  C: { research: 32 * 60, decisions: 16 * 60 },
+  followup: 60,
+};
+export const isSlaClass = (v: unknown): v is SlaClass => v === "A" || v === "B" || v === "C";
+export function stageMinutes(cls: SlaClass, stage: StageKey, sla: StageSla = STAGE_SLA_MINUTES): number {
+  return stage === "followup" ? sla.followup : sla[cls][stage];
+}
+
+type StageRow = { stage: string; startedAt: Date; endedAt: Date | null };
+export type StagePlan = { end: { stage: StageKey; at: Date }[]; start: { stage: StageKey; at: Date }[] };
+// بيقرر إيه المراحل اللي تتقفل وإيه اللي تبدأ من حالة التذكرة دلوقتي — دالة صافية علشان تتختبر
+export function planStages(t: {
+  closed: boolean; closedAt: Date | null; holderCodes: (string | null)[];
+  visitAt: Partial<Record<string, Date>>; // آخر مرة كل فريق مسك التذكرة (بالكود)
+  finalDecisionAt: Date | null; prelimPending: boolean; stages: StageRow[];
+}, now: Date): StagePlan {
+  const H = new Set(t.holderCodes.filter((c): c is string => !!c));
+  const plan: StagePlan = { end: [], start: [] };
+  const open = (k: StageKey) => t.stages.find((s) => s.stage === k && !s.endedAt) ?? null;
+  const last = (k: StageKey) => t.stages.filter((s) => s.stage === k).sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())[0] ?? null;
+  const closeAt = t.closedAt ?? now;
+  // مرحلة جديدة تبدأ لو الفريق ماسك التذكرة ومفيش مرحلة قبل كده، أو مسكها تاني بعد ما المرحلة اللي فاتت اتقفلت
+  const canStart = (k: StageKey) => {
+    const at = t.visitAt[STAGE_TEAM[k]];
+    const prev = last(k);
+    return !t.closed && H.has(STAGE_TEAM[k]) && !!at && (!prev || (!!prev.endedAt && at.getTime() > prev.endedAt.getTime())) ? at : null;
+  };
+
+  // الأبحاث: المهلة شغالة من الوصول لحد ما التذكرة تروح القرارات أو تخرج من الأبحاث لفريق تاني.
+  // الرجوع للطوارئ (خط الطوارئ / طبيب الخط الساخن) ما بيوقفش العدّ.
+  const r = open("research");
+  if (r) {
+    const backToEmergency = !H.has(TEAM.RESEARCH) && H.size > 0 && [...H].every((c) => c === TEAM.EMERGENCY_HOTLINE || c === TEAM.HOTLINE_DOCTOR);
+    if (t.closed) plan.end.push({ stage: "research", at: closeAt });
+    else if (H.has(TEAM.MERSAL_DECISIONS) || (!H.has(TEAM.RESEARCH) && H.size > 0 && !backToEmergency)) plan.end.push({ stage: "research", at: now });
+  } else { const at = canStart("research"); if (at) plan.start.push({ stage: "research", at }); }
+
+  // القرارات: من الوصول لحد القرار النهائي. الموافقة المبدئية ما بتقفلش المهلة.
+  const d = open("decisions");
+  let decisionsEndedAt: Date | null = null;
+  if (d) {
+    if (t.finalDecisionAt && t.finalDecisionAt.getTime() >= d.startedAt.getTime()) decisionsEndedAt = t.finalDecisionAt;
+    else if (t.closed) decisionsEndedAt = closeAt;
+    else if (!H.has(TEAM.MERSAL_DECISIONS) && !t.prelimPending && H.size > 0) decisionsEndedAt = now;
+    if (decisionsEndedAt) plan.end.push({ stage: "decisions", at: decisionsEndedAt });
+  } else { const at = canStart("decisions"); if (at) plan.start.push({ stage: "decisions", at }); }
+
+  // طبيب المتابعة: ساعة من القرار النهائي لو التذكرة راحت له
+  const f = open("followup");
+  if (f) {
+    if (t.closed) plan.end.push({ stage: "followup", at: closeAt });
+    else if (!H.has(TEAM.FOLLOWUP_DOCTOR) && H.size > 0) plan.end.push({ stage: "followup", at: now });
+  } else if (!t.closed && H.has(TEAM.FOLLOWUP_DOCTOR) && t.finalDecisionAt) {
+    const decided = decisionsEndedAt && decisionsEndedAt.getTime() === t.finalDecisionAt.getTime()
+      ? true
+      : t.stages.some((s) => s.stage === "decisions" && s.endedAt && s.endedAt.getTime() === t.finalDecisionAt!.getTime());
+    const prev = last("followup");
+    if (decided && (!prev || prev.startedAt.getTime() < t.finalDecisionAt.getTime())) plan.start.push({ stage: "followup", at: t.finalDecisionAt });
+  }
+  return plan;
+}
