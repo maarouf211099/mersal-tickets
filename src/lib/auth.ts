@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { prisma } from "./prisma";
+import { getSettings } from "./settings";
 import { SESSION_COOKIE, SESSION_MAX_AGE, signSession, verifySession } from "./session";
 import type { UserRole } from "@prisma/client";
 
@@ -31,7 +32,9 @@ export const auth = cache(async (): Promise<{ user: SessionUser } | null> => {
   return {
     user: {
       id: u.id, username: u.username, name: u.fullName, role: u.role,
-      canReopen: u.canReopen, canExport: u.canExport, mustChangePassword: u.mustChangePassword,
+      canReopen: u.canReopen, canExport: u.canExport,
+      // الإجبار بيشتغل بس لو المدير مفعّله من الإعدادات
+      mustChangePassword: u.mustChangePassword && (await getSettings()).forcePasswordChange,
       teamIds: teams.map((t) => t.id),
       teamCodes: teams.map((t) => t.code).filter((c): c is string => !!c),
     },

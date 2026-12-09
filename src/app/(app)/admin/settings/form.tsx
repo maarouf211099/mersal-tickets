@@ -13,6 +13,7 @@ type S = {
   closeCategories: string[];
   donationCloseCategories: string[];
   announcement: { text: string; tone: "info" | "warning" | "danger"; active: boolean };
+  forcePasswordChange: boolean;
 };
 const TYPES: { key: TicketType; icon: string }[] = [{ key: "emergency", icon: "🚨" }, { key: "new_case", icon: "🆕" }, { key: "follow_up", icon: "📋" }];
 const TONE: Record<string, string> = {
@@ -38,6 +39,7 @@ export function SettingsForm({ initial }: { initial: S }) {
   const [cats, setCats] = useState(initial.closeCategories);
   const [dcats, setDcats] = useState(initial.donationCloseCategories);
   const [ann, setAnn] = useState(initial.announcement);
+  const [forcePw, setForcePw] = useState(initial.forcePasswordChange);
   const minutes = (k: TicketType) => Math.round(Number(sla[k].n) * (sla[k].unit === "h" ? 60 : 1));
 
   function save() {
@@ -51,7 +53,7 @@ export function SettingsForm({ initial }: { initial: S }) {
           C: { research: hrs(stage.C.research), decisions: hrs(stage.C.decisions) },
           followup: hrs(stage.followup),
         },
-        closeCategories: cats, donationCloseCategories: dcats, announcement: ann,
+        closeCategories: cats, donationCloseCategories: dcats, announcement: ann, forcePasswordChange: forcePw,
       });
       if (!r.ok) { toast(r.error, "error"); return; }
       toast("تم حفظ الإعدادات");
@@ -107,6 +109,16 @@ export function SettingsForm({ initial }: { initial: S }) {
 
       <CatEditor title="✅ أسباب إغلاق التذكرة" desc="القائمة التي يختار منها الموظف عند الإغلاق. الترتيب هنا هو ترتيب ظهورها." items={cats} setItems={setCats} />
       <CatEditor title="🎁 أسباب إغلاق تذاكر التبرعات العينية" desc="بتظهر بس في تذاكر التبرعات العينية بدل أسباب الإغلاق العادية." items={dcats} setItems={setDcats} />
+
+      <section className="card p-5">
+        <h2 className="mb-1 font-bold text-slate-900">🔑 تغيير كلمة المرور الإجباري</h2>
+        <p className="mb-3 text-sm text-slate-500">لو مفعّل: أي موظف جديد، أو موظف المدير غيّرله كلمة المرور، لازم يختار كلمة مرور جديدة أول ما يدخل قبل ما يفتح أي حاجة. لو مقفول: بيدخل على طول بالكلمة اللي المدير حطها.</p>
+        <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-800">
+          <input type="checkbox" checked={forcePw} onChange={(e) => setForcePw(e.target.checked)} className="h-4 w-4 accent-teal-700" />
+          إجبار الموظف على تغيير كلمة المرور عند أول دخول
+          <span className={`mr-auto rounded-full px-2.5 py-0.5 text-xs font-semibold ${forcePw ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-500"}`}>{forcePw ? "مفعّل" : "مقفول"}</span>
+        </label>
+      </section>
 
       <section className="card p-5">
         <h2 className="mb-1 font-bold text-slate-900">📢 إعلان لكل المستخدمين</h2>

@@ -241,6 +241,7 @@ const settingsSchema = z.object({
   }),
   closeCategories: z.array(z.string().trim().min(2, "سبب الإغلاق قصير").max(80)).min(1, "لازم سبب إغلاق واحد على الأقل").max(40),
   donationCloseCategories: z.array(z.string().trim().min(2, "سبب الإغلاق قصير").max(80)).min(1, "لازم سبب إغلاق واحد على الأقل للتبرعات").max(40),
+  forcePasswordChange: z.boolean(),
   announcement: z.object({
     text: z.string().trim().max(300, "الإعلان طويل"),
     tone: z.enum(["info", "warning", "danger"]),
@@ -257,7 +258,7 @@ export async function saveSettings(input: unknown): Promise<Result> {
     const cats = [...new Set(d.closeCategories)];
     const ann = { ...d.announcement, active: d.announcement.active && !!d.announcement.text };
     const dcats = [...new Set(d.donationCloseCategories)];
-    const rows: [string, object][] = [["sla", d.sla], ["stageSla", d.stageSla], ["closeCategories", cats], ["donationCloseCategories", dcats], ["announcement", ann]];
+    const rows: [string, object | boolean][] = [["sla", d.sla], ["stageSla", d.stageSla], ["closeCategories", cats], ["donationCloseCategories", dcats], ["announcement", ann], ["forcePasswordChange", d.forcePasswordChange]];
     await prisma.$transaction(rows.map(([key, value]) =>
       prisma.setting.upsert({ where: { key }, update: { value }, create: { key, value } })));
     await logSystem(me.id, "settings_updated", { sla: d.sla, closeCategories: cats.length, announcement: ann.active ? ann.text : null });
