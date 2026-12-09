@@ -113,11 +113,32 @@ export function SettingsForm({ initial }: { initial: S }) {
       <section className="card p-5">
         <h2 className="mb-1 font-bold text-slate-900">🔑 تغيير كلمة المرور الإجباري</h2>
         <p className="mb-3 text-sm text-slate-500">لو مفعّل: أي موظف جديد، أو موظف المدير غيّرله كلمة المرور، لازم يختار كلمة مرور جديدة أول ما يدخل قبل ما يفتح أي حاجة. لو مقفول: بيدخل على طول بالكلمة اللي المدير حطها.</p>
-        <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-800">
-          <input type="checkbox" checked={forcePw} onChange={(e) => setForcePw(e.target.checked)} className="h-4 w-4 accent-teal-700" />
-          إجبار الموظف على تغيير كلمة المرور عند أول دخول
-          <span className={`mr-auto rounded-full px-2.5 py-0.5 text-xs font-semibold ${forcePw ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-500"}`}>{forcePw ? "مفعّل" : "مقفول"}</span>
-        </label>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={forcePw}
+          onClick={() => setForcePw((v) => !v)}
+          className={`flex w-full items-center gap-3 rounded-xl border-2 px-4 py-3 text-right text-sm font-semibold transition ${
+            forcePw ? "border-emerald-500 bg-emerald-50 text-emerald-900" : "border-slate-300 bg-slate-50 text-slate-700"
+          }`}
+        >
+          <span className="text-2xl leading-none" aria-hidden>{forcePw ? "🔒" : "🔓"}</span>
+          <span className="flex-1">
+            إجبار الموظف على تغيير كلمة المرور عند أول دخول
+            <span className="mt-0.5 block text-xs font-normal opacity-75">
+              {forcePw ? "مفعّل — الموظف لازم يغيّر كلمة المرور" : "مقفول — الموظف بيدخل على طول"}
+            </span>
+          </span>
+          <span
+            className={`relative inline-block h-7 w-12 shrink-0 rounded-full transition-colors ${forcePw ? "bg-emerald-500" : "bg-slate-300"}`}
+            aria-hidden
+          >
+            <span
+              className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${forcePw ? "left-0.5" : "left-[1.375rem]"}`}
+            />
+          </span>
+        </button>
+        <p className="mt-2 text-xs text-slate-500">بعد ما تغيّرها اضغط «حفظ الإعدادات» تحت.</p>
       </section>
 
       <section className="card p-5">
