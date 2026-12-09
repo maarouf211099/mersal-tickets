@@ -139,3 +139,59 @@ test("stage plan: research → back to emergency keeps the clock → decisions �
   p = planStages({ ...base, closed: true, closedAt: T(6), holderCodes: [TEAM.RESEARCH], visitAt: { [TEAM.RESEARCH]: T(1) }, stages: [research] }, T(10));
   assert.deepEqual(p, { end: [{ stage: "research", at: T(6) }], start: [] });
 });
+
+// ─── «رجوع لطبيب المتابعة» + طبيب المتابعة يحوّل للأبحاث (بطلب المدير) ───
+const fuTeams = [
+  team("r", { code: TEAM.RESEARCH, transferOnlyFromId: "hd" }), team("hd", { code: TEAM.HOTLINE_DOCTOR, transferOnlyFromId: "eh" }),
+  team("fu", { code: TEAM.FOLLOWUP_DOCTOR, transferOnlyFromId: "hd" }), team("dec", { code: TEAM.MERSAL_DECISIONS, isReceiver: true }),
+  team("eh", { code: TEAM.EMERGENCY_HOTLINE, isReceiver: true }),
+];
+
+test("research team holding a ticket can also send it back to the follow-up doctor", () => {
+  assert.deepEqual(ids(transferTargetsForTicket(fuTeams, ["r"], false, ["r"])).sort(), ["dec", "eh", "fu", "hd"]);
+});
+
+test("follow-up doctor holding a ticket can send it to research — even if it never visited research", () => {
+  assert.deepEqual(ids(transferTargetsForTicket(fuTeams, ["fu"], false, ["fu"], "emergency", ["dec", "fu"])).sort(), ["dec", "eh", "r"]);
+  // التذكرة مش عند طبيب المتابعة → مفيش أبحاث (إلا لو عدّت عليها قبل كده)
+  assert.ok(!ids(transferTargetsForTicket(fuTeams, ["fu"], false, ["eh"], "emergency", ["eh"])).includes("r"));
+  // الأبحاث ماسكاها أصلًا (عاجلة: الأبحاث وطبيب المتابعة مع بعض) → مش هتظهر تاني
+  assert.ok(!ids(transferTargetsForTicket(fuTeams, ["fu"], false, ["r", "fu"], "emergency", ["r", "fu"])).includes("r"));
+  // فريق تاني بيتحرك على تذكرة عند طبيب المتابعة → لأ
+  assert.ok(!ids(transferTargetsForTicket(fuTeams, ["eh"], false, ["fu"], "emergency", ["dec", "fu"])).includes("r"));
+  // تذكرة تبرع → قواعدها بس
+  assert.ok(!ids(transferTargetsForTicket(fuTeams, ["fu"], false, ["fu"], "donation", [])).includes("r"));
+});
+
+test("stage plan: research → back to the follow-up doctor keeps the research clock; acceptance ends it", () => {
+  const T = (h: number) => new Date(Date.UTC(2026, 11, 10, h));
+  const base = { closed: false, closedAt: null, finalDecisionAt: null, prelimPending: false };
+  const research = { stage: "research", startedAt: T(1), endedAt: null as Date | null };
+  // «رجوع لطبيب المتابعة» من الأبحاث (القرار المعلّق اتلغى): العدّ يكمل — مفيش قفل ولا بداية
+  let p = planStages({ ...base, researchDecision: null, holderCodes: [TEAM.FOLLOWUP_DOCTOR], visitAt: { [TEAM.RESEARCH]: T(1), [TEAM.FOLLOWUP_DOCTOR]: T(3) }, stages: [research] }, T(3));
+  assert.deepEqual(p, { end: [], start: [] });
+  // رجعت للأبحاث من طبيب المتابعة: نفس المرحلة مكمّلة
+  p = planStages({ ...base, researchDecision: "pending", holderCodes: [TEAM.RESEARCH], visitAt: { [TEAM.RESEARCH]: T(4) }, stages: [research] }, T(4));
+  assert.deepEqual(p, { end: [], start: [] });
+  // الأبحاث قبلت الحالة وراحت لطبيب المتابعة: مرحلة الأبحاث بتخلص
+  p = planStages({ ...base, researchDecision: "accepted", holderCodes: [TEAM.FOLLOWUP_DOCTOR], visitAt: { [TEAM.RESEARCH]: T(4), [TEAM.FOLLOWUP_DOCTOR]: T(5) }, stages: [research] }, T(5));
+  assert.deepEqual(p, { end: [{ stage: "research", at: T(5) }], start: [] });
+  // الأبحاث حوّلتها لفريق تاني خالص (مش رجوع): بتخلص زي الأول
+  p = planStages({ ...base, researchDecision: null, holderCodes: [TEAM.REGISTRATION], visitAt: { [TEAM.RESEARCH]: T(1) }, stages: [research] }, T(6));
+  assert.deepEqual(p, { end: [{ stage: "research", at: T(6) }], start: [] });
+});
+
+test("stage plan: follow-up hour starts only right after the final decision — not when the doctor gets the ticket days later", () => {
+  const T = (h: number) => new Date(Date.UTC(2026, 11, 10, h));
+  const base = { closed: false, closedAt: null, prelimPending: false };
+  const decDone = { stage: "decisions", startedAt: T(1), endedAt: T(2) };
+  // قرار نهائي (استبعاد) زمان ومفيش ساعة متابعة — بعدين إعادة مناقشة ورجعت لطبيب المتابعة من الأبحاث → مفيش ساعة متابعة «متأخرة» من القرار القديم
+  let p = planStages({ ...base, finalDecisionAt: T(2), holderCodes: [TEAM.FOLLOWUP_DOCTOR], visitAt: { [TEAM.FOLLOWUP_DOCTOR]: T(30) }, stages: [decDone] }, T(30));
+  assert.deepEqual(p, { end: [], start: [] });
+  // التكفل نفسه (طبيب المتابعة مسكها وقت القرار) → ساعة المتابعة من القرار
+  p = planStages({ ...base, finalDecisionAt: T(2), holderCodes: [TEAM.FOLLOWUP_DOCTOR], visitAt: { [TEAM.FOLLOWUP_DOCTOR]: T(2) }, stages: [decDone] }, T(2));
+  assert.deepEqual(p, { end: [], start: [{ stage: "followup", at: T(2) }] });
+  // عاجلة: طبيب المتابعة ماسكها من الأول (قبل القرار) → ساعة المتابعة من القرار برضه
+  p = planStages({ ...base, finalDecisionAt: T(2), holderCodes: [TEAM.FOLLOWUP_DOCTOR], visitAt: { [TEAM.FOLLOWUP_DOCTOR]: T(0) }, stages: [decDone] }, T(3));
+  assert.deepEqual(p, { end: [], start: [{ stage: "followup", at: T(2) }] });
+});

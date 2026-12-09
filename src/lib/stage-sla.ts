@@ -13,7 +13,7 @@ export async function syncStageSla(ticketId: string, sla?: StageSla, now: Date =
   const t = await prisma.ticket.findUnique({
     where: { id: ticketId },
     select: {
-      id: true, status: true, closedAt: true, slaClass: true, mersalDecision: true, mersalDecidedAt: true, mersalPrelimAt: true,
+      id: true, status: true, closedAt: true, slaClass: true, mersalDecision: true, mersalDecidedAt: true, mersalPrelimAt: true, researchDecision: true,
       teams: { where: { access: "holder" }, select: { team: { select: { code: true } } } },
       teamVisits: { select: { lastAt: true, team: { select: { code: true } } } },
       stages: { select: { id: true, stage: true, startedAt: true, endedAt: true } },
@@ -26,7 +26,7 @@ export async function syncStageSla(ticketId: string, sla?: StageSla, now: Date =
   const finalDecisionAt = t.mersalDecision && t.mersalDecidedAt ? t.mersalDecidedAt : null;
   const plan = planStages({
     closed: t.status === "closed", closedAt: t.closedAt, holderCodes: t.teams.map((x) => x.team.code), visitAt,
-    finalDecisionAt, prelimPending: !!t.mersalPrelimAt && !finalDecisionAt, stages: t.stages,
+    finalDecisionAt, prelimPending: !!t.mersalPrelimAt && !finalDecisionAt, stages: t.stages, researchDecision: t.researchDecision,
   }, now);
   if (!plan.end.length && !plan.start.length) return;
   const minutes = sla ?? (await getSettings()).stageSla;

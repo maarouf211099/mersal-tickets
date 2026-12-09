@@ -252,9 +252,10 @@ export function identityError(nationality: string, nationalId: string, _unhcrNum
   return null;
 }
 
-// فريق الأبحاث: والتذكرة عنده، يقدر يرجّعها لطبيب الخط الساخن أو يحوّلها لقرارات مرسال بس
+// فريق الأبحاث: والتذكرة عنده، يقدر يرجّعها لطبيب الخط الساخن أو يحوّلها لقرارات مرسال
 // وخط طوارئ مرسال: لو الكومنت سيستم ناقص مثلًا، الأبحاث ترجّعها لهم يكملوه ويبعتوها تاني
-export const RESEARCH_TRANSFER_CODES: string[] = [TEAM.HOTLINE_DOCTOR, TEAM.MERSAL_DECISIONS, TEAM.EMERGENCY_HOTLINE];
+// وطبيب المتابعة: «رجوع لطبيب المتابعة» (زرار سيستم الحالات بيروح له — بطلب المدير) — يكمّل ويرجّعها للأبحاث
+export const RESEARCH_TRANSFER_CODES: string[] = [TEAM.HOTLINE_DOCTOR, TEAM.MERSAL_DECISIONS, TEAM.EMERGENCY_HOTLINE, TEAM.FOLLOWUP_DOCTOR];
 // قرارات مرسال بتحوّل للفرق دي بس (والقرار نفسه بزراير تكفل / استبعاد / غلق)
 export const DECISIONS_TRANSFER_CODES: string[] = [TEAM.RESEARCH, TEAM.FOLLOWUP_DOCTOR, TEAM.HOTLINE_DOCTOR];
 
@@ -291,8 +292,11 @@ export function transferTargetsForTicket<T extends TeamLite>(
     return [...limited, ...normal.filter((t) => !limited.some((l) => l.id === t.id))];
   }
   const out = transferTargets(teams, actorTeamIds, isManager, holderIds);
-  // التذكرة عدّت على الأبحاث قبل كده (ورجعت مثلًا للطوارئ تكمّل الكومنت): اللي ماسكها يقدر يرجّعها للأبحاث
-  if (research && research.isActive && visitedIds.includes(research.id) && !holderIds.includes(research.id) && !out.some((t) => t.id === research.id)) {
+  // طبيب المتابعة والتذكرة عنده: يقدر يحوّلها للأبحاث حتى لو ماعدّتش عليها قبل كده (بطلب المدير)
+  const followup = teams.find((t) => t.code === TEAM.FOLLOWUP_DOCTOR);
+  const atFollowup = !!followup && holderIds.includes(followup.id) && actorTeamIds.includes(followup.id);
+  // التذكرة عدّت على الأبحاث قبل كده (ورجعت مثلًا لطبيب المتابعة أو للطوارئ تكمّل الناقص): اللي ماسكها يقدر يرجّعها للأبحاث
+  if (research && research.isActive && (atFollowup || visitedIds.includes(research.id)) && !holderIds.includes(research.id) && !out.some((t) => t.id === research.id)) {
     out.push(research);
   }
   return out;
@@ -405,6 +409,7 @@ export function planStages(t: {
   closed: boolean; closedAt: Date | null; holderCodes: (string | null)[];
   visitAt: Partial<Record<string, Date>>; // آخر مرة كل فريق مسك التذكرة (بالكود)
   finalDecisionAt: Date | null; prelimPending: boolean; stages: StageRow[];
+  researchDecision?: string | null; // "accepted" = الأبحاث قبلت الحالة (فخروجها لطبيب المتابعة نهاية مرحلة الأبحاث مش رجوع)
 }, now: Date): StagePlan {
   const H = new Set(t.holderCodes.filter((c): c is string => !!c));
   const plan: StagePlan = { end: [], start: [] };
@@ -419,10 +424,12 @@ export function planStages(t: {
   };
 
   // الأبحاث: المهلة شغالة من الوصول لحد ما التذكرة تروح القرارات أو تخرج من الأبحاث لفريق تاني.
-  // الرجوع للطوارئ (خط الطوارئ / طبيب الخط الساخن) ما بيوقفش العدّ.
+  // الرجوع للطوارئ (خط الطوارئ / طبيب الخط الساخن) أو لطبيب المتابعة يكمّل الناقص ما بيوقفش العدّ —
+  // إلا لو الأبحاث قبلت الحالة (researchDecision = accepted) وراحت لطبيب المتابعة: ده نهاية مرحلة الأبحاث
   const r = open("research");
   if (r) {
-    const backToEmergency = !H.has(TEAM.RESEARCH) && H.size > 0 && [...H].every((c) => c === TEAM.EMERGENCY_HOTLINE || c === TEAM.HOTLINE_DOCTOR);
+    const returned = (c: string) => c === TEAM.EMERGENCY_HOTLINE || c === TEAM.HOTLINE_DOCTOR || (c === TEAM.FOLLOWUP_DOCTOR && t.researchDecision !== "accepted");
+    const backToEmergency = !H.has(TEAM.RESEARCH) && H.size > 0 && [...H].every(returned);
     if (t.closed) plan.end.push({ stage: "research", at: closeAt });
     else if (H.has(TEAM.MERSAL_DECISIONS) || (!H.has(TEAM.RESEARCH) && H.size > 0 && !backToEmergency)) plan.end.push({ stage: "research", at: now });
   } else { const at = canStart("research"); if (at) plan.start.push({ stage: "research", at }); }
@@ -447,7 +454,10 @@ export function planStages(t: {
       ? true
       : t.stages.some((s) => s.stage === "decisions" && s.endedAt && s.endedAt.getTime() === t.finalDecisionAt!.getTime());
     const prev = last("followup");
-    if (decided && (!prev || prev.startedAt.getTime() < t.finalDecisionAt.getTime())) plan.start.push({ stage: "followup", at: t.finalDecisionAt });
+    // طبيب المتابعة مسكها بعد القرار النهائي بفترة (مثلًا رجعت له من الأبحاث في إعادة مناقشة) — دي مش «ساعة المتابعة» بتاعة القرار ده
+    const fuAt = t.visitAt[TEAM.FOLLOWUP_DOCTOR];
+    const fresh = !fuAt || fuAt.getTime() <= t.finalDecisionAt.getTime() + 10 * 60_000;
+    if (decided && fresh && (!prev || prev.startedAt.getTime() < t.finalDecisionAt.getTime())) plan.start.push({ stage: "followup", at: t.finalDecisionAt });
   }
   return plan;
 }
