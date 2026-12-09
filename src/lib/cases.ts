@@ -136,33 +136,71 @@ export async function fetchCasePatient(code: string): Promise<CasePatient> {
 }
 
 // ─── تسجيل قرار في سيستم الحالات (محتاج مفتاح بصلاحية كاملة مش قراءة بس) ───
-export async function pushCaseDecision(code: string, text: string): Promise<void> {
-  if (!casesEnabled()) throw new Error("ربط سيستم الحالات غير مفعّل على السيرفر");
-  const bases = process.env.CASES_URL!.split(",").map((u) => u.trim().replace(/\/+$/, "")).filter(Boolean);
-  let r: Response | null = null;
+// ─── تسجيل قرار / موافقة مبدئية «قرار» في ملف الحالة في سيستم الحالات ───
+// بالسر المشترك CASES_WEBHOOK_SECRET (نفس TICKETS_WEBHOOK_SECRET هناك) على /api/integrations/ticket-decision — مش محتاج مفتاح API.
+// لو السر مش متظبط هنا، أو سيستم الحالات لسه نسخة قديمة (404): بمفتاح API «كامل» على /api/cases/:code/comments زي الأول.
+// العنوان: CASES_URL، ولو فاضي CASES_PUBLIC_URL. التنفيذ والطابور (إعادة اللي يفشل) في case-sync.ts
+function caseBases(): string[] {
+  const raw = process.env.CASES_URL?.trim() || process.env.CASES_PUBLIC_URL?.trim() || "";
+  return raw.split(",").map((u) => u.trim().replace(/\/+$/, "")).filter(Boolean);
+}
+export function caseDecisionSyncEnabled() {
+  return caseBases().length > 0 && !!(process.env.CASES_WEBHOOK_SECRET?.trim() || process.env.CASES_API_KEY?.trim());
+}
+
+// POST على أول عنوان بيرد — مابيكررش الإرسال على عنوان تاني لو الأول وصل (علشان القرار مايتسجلش مرتين)
+async function casesPost(path: string, headers: Record<string, string>, body: unknown): Promise<{ status: number; j: { ok?: boolean; error?: string; duplicate?: boolean } }> {
   const reasons: string[] = [];
-  for (const base of bases) {
+  for (const base of caseBases()) {
+    let r: Response;
     try {
-      r = await fetch(`${base}/api/cases/${encodeURIComponent(code)}/comments`, {
+      r = await fetch(`${base}${path}`, {
         method: "POST",
-        headers: { "x-api-key": process.env.CASES_API_KEY!.trim(), "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify({ type: "qarar", text }),
+        headers: { ...headers, "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify(body),
         cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS),
       });
-      break; // وصل للسيرفر — ما نكررش الإرسال على عنوان تاني علشان القرار ما يتسجلش مرتين
     } catch (e) {
       reasons.push(netReason(e, base));
+      continue;
     }
+    return { status: r.status, j: (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; duplicate?: boolean } };
   }
-  if (!r) throw new Error(`مش قادر يوصل لسيستم الحالات — ${reasons.join(" / ")}`);
-  const j = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-  if (r.status === 403) {
-    const key = process.env.CASES_API_KEY!.trim().slice(0, 12);
+  throw new Error(`مش قادر يوصل لسيستم الحالات — ${reasons.join(" / ") || "مفيش عنوان (CASES_URL)"}`);
+}
+
+// سيستم الحالات رفض القرار نفسه (400 — مثلًا كود الحالة غلط): إعادة الإرسال مش هتفرق
+export class CaseDecisionRejected extends Error {
+  readonly permanent = true;
+}
+
+export async function pushCaseDecision(
+  code: string, text: string, meta: { ticketNumber?: string; by?: string; committee?: string } = {},
+): Promise<{ duplicate?: boolean }> {
+  if (!caseDecisionSyncEnabled()) throw new Error("ربط سيستم الحالات غير مفعّل على السيرفر (CASES_URL + CASES_WEBHOOK_SECRET)");
+  const secret = process.env.CASES_WEBHOOK_SECRET?.trim() ?? "";
+  const key = process.env.CASES_API_KEY?.trim() ?? "";
+  if (secret) {
+    const { status, j } = await casesPost("/api/integrations/ticket-decision", { "x-integration-secret": secret }, {
+      code, text, ticketNumber: meta.ticketNumber ?? "", by: meta.by ?? "", committee: meta.committee ?? "",
+    });
+    if (status !== 404 || !key) {
+      if (status === 401) throw new Error(j.error || "سيستم الحالات رفض السر المشترك — CASES_WEBHOOK_SECRET هنا لازم يبقى زي TICKETS_WEBHOOK_SECRET هناك");
+      if (status === 404) throw new Error("سيستم الحالات لسه نسخة قديمة من غير تسجيل القرارات بالسر المشترك — هيتعاد بعد ما يتحدّث");
+      if (status === 400) throw new CaseDecisionRejected(`سيستم الحالات رفض القرار: ${j.error || "بيانات غير صحيحة"}`);
+      if (status < 200 || status >= 300 || !j.ok) throw new Error(j.error || `سيستم الحالات رجّع خطأ (${status})`);
+      return { duplicate: !!j.duplicate };
+    }
+    // 404 = سيستم الحالات لسه نسخة قديمة → بالمفتاح زي الأول
+  }
+  const { status, j } = await casesPost(`/api/cases/${encodeURIComponent(code)}/comments`, { "x-api-key": key }, { type: "qarar", text });
+  if (status === 403) {
     // سيستم الحالات بيرد 403 في حالتين: المفتاح قراءة بس، أو صاحب المفتاح مالوش صلاحية إضافة تعليقات
     throw new Error(/للقراءة/.test(j.error ?? "")
-      ? `المفتاح المستخدم (${key}…) للقراءة بس — لازم مفتاح «قراءة وكتابة» وإعادة نشر بعد تغييره`
-      : `سيستم الحالات رفض الكتابة بالمفتاح (${key}…): ${j.error || "403"} — صاحب المفتاح محتاج صلاحية إضافة تعليقات/قرارات`);
+      ? `المفتاح المستخدم (${key.slice(0, 12)}…) للقراءة بس — اظبط CASES_WEBHOOK_SECRET (نفس TICKETS_WEBHOOK_SECRET في سيستم الحالات) أو حط مفتاح «كامل»`
+      : `سيستم الحالات رفض الكتابة بالمفتاح (${key.slice(0, 12)}…): ${j.error || "403"} — صاحب المفتاح محتاج صلاحية إضافة تعليقات/قرارات`);
   }
-  if (r.status === 401) throw new Error(j.error || "مفتاح سيستم الحالات غير صالح");
-  if (!r.ok || j.error) throw new Error(j.error || `سيستم الحالات رجّع خطأ (${r.status})`);
+  if (status === 401) throw new Error(j.error || "مفتاح سيستم الحالات غير صالح");
+  if (status < 200 || status >= 300 || j.error) throw new Error(j.error || `سيستم الحالات رجّع خطأ (${status})`);
+  return {};
 }

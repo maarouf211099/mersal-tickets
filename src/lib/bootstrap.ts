@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { prisma } from "./prisma";
 import { DEFAULT_TEAMS } from "./workflow";
 import { notify, teamMemberIds } from "./notify";
+import { backfillCaseDecisions, caseDecisionSyncTick } from "./case-sync";
 
 const g = globalThis as unknown as { __mersalTicketsBoot?: boolean };
 
@@ -20,7 +21,16 @@ export async function bootstrap() {
   setInterval(() => {
     slaBreachTick().catch((err) => console.error("[mersal-tickets] SLA tick failed:", err));
     socialDecisionTick().catch((err) => console.error("[mersal-tickets] social decision tick failed:", err));
+    // قرارات/موافقات اتاخدت هنا وفشل تسجيلها «قرار» في ملف الحالة في سيستم الحالات → بتتعاد لوحدها
+    caseDecisionSyncTick().catch((err) => console.error("[mersal-tickets] case decision sync tick failed:", err));
   }, 60_000).unref();
+
+  // مرة مع كل تشغيل: القرارات اللي اتاخدت من زرار التذكرة في آخر 30 يوم ومااتسجلتش في سيستم الحالات بتدخل الطابور
+  setTimeout(() => {
+    backfillCaseDecisions()
+      .then((n) => { if (n) console.log(`[mersal-tickets] ${n} قرار/موافقة من التذاكر دخلوا طابور التسجيل في سيستم الحالات`); })
+      .catch((err) => console.error("[mersal-tickets] case decision backfill failed:", err));
+  }, 30_000).unref();
 }
 
 // بيضيف التيمات الأساسية لو مش موجودة (بالكود) — ما بيعدّلش أي تيم المدير غيّره

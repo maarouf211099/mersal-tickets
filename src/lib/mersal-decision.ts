@@ -1,9 +1,10 @@
 import "server-only";
 import { prisma } from "./prisma";
 import { notify, teamMemberIds } from "./notify";
-import { casesEnabled, pushCaseDecision } from "./cases";
+import { syncCaseDecision } from "./case-sync";
+import { decisionBody, finalCaseText, prelimCaseText } from "./case-sync-text";
 import {
-  MERSAL_DECISION_LABELS, SPONSOR_RATES, TEAM, mersalDecisionTarget, normalizeDigits, slaDeadlineAfterTransfer,
+  MERSAL_DECISION_LABELS, SPONSOR_RATES, TEAM, mersalDecisionTarget, slaDeadlineAfterTransfer,
   type MersalDecision,
 } from "./workflow";
 
@@ -49,15 +50,7 @@ export function validateDecision(raw: {
 }
 
 export function decisionText(d: DecisionInput): string {
-  const label = decisionLabel(d);
-  return [
-    `قرار مرسال: ${label}`,
-    d.amount && `قيمة المساهمة: ${d.amount}`,
-    d.rate && `معدل المساهمة: ${d.rate}`,
-    d.duration && `مدة القرار: ${d.duration}`,
-    d.committee && `أعضاء اللجنة: ${d.committee}`,
-    d.text,
-  ].filter(Boolean).join("\n");
+  return decisionBody({ label: decisionLabel(d), amount: d.amount, rate: d.rate, duration: d.duration, committee: d.committee, text: d.text });
 }
 
 type TicketLite = { id: string; ticketNumber: string; type: string; caseCode: string | null };
@@ -94,6 +87,7 @@ export async function applyMersalDecision(
     decisionCommittee: d.committee || null, decisionSource: opts.source,
   };
 
+  let eventId: string | null = null;
   await prisma.$transaction(async (tx) => {
     if (atDecisions) {
       await tx.ticketTeam.deleteMany({ where: { ticketId: ticket.id, teamId: decisions.id } });
@@ -116,7 +110,7 @@ export async function applyMersalDecision(
       },
     });
     await tx.ticketComment.create({ data: { ticketId: ticket.id, authorId, kind: "note", body } });
-    await tx.ticketEvent.create({
+    eventId = (await tx.ticketEvent.create({
       data: {
         ticketId: ticket.id, actorId: actor.userId, action: "mersal_decision",
         metadata: {
@@ -128,25 +122,19 @@ export async function applyMersalDecision(
           ...(d.committee && { committee: d.committee }),
         },
       },
-    });
+      select: { id: true },
+    })).id;
   });
 
-  // قرار اتاخد هنا → بيتسجل في قرارات الحالة في سيستم الحالات. قرار جاي من هناك ما بيترجعش (علشان ما يتكررش)
+  // قرار اتاخد هنا → «قرار» في ملف الحالة في سيستم الحالات (ولو فشل بيتعاد لوحده — case-sync.ts).
+  // قرار جاي من هناك ما بيترجعش (علشان ما يتكررش)
   let warning: string | undefined;
   if (opts.source === "tickets") {
-    const caseCode = normalizeDigits(ticket.caseCode ?? "").trim();
-    if (caseCode && casesEnabled()) {
-      try {
-        await pushCaseDecision(caseCode, `${decisionText(d)}\n— من نظام التذاكر (${ticket.ticketNumber}) بواسطة ${actor.name}`);
-        await prisma.ticketEvent.create({ data: { ticketId: ticket.id, actorId: actor.userId, action: "case_decision_synced", metadata: { code: caseCode } } });
-      } catch (e) {
-        const why = e instanceof Error ? e.message : "خطأ غير معروف";
-        warning = `القرار اتسجل على التذكرة، لكن ماتسجلش في سيستم الحالات: ${why}`;
-        await prisma.ticketEvent.create({ data: { ticketId: ticket.id, actorId: actor.userId, action: "case_decision_sync_failed", metadata: { code: caseCode, error: why } } });
-      }
-    } else if (!caseCode && casesEnabled()) {
-      warning = "القرار اتسجل على التذكرة بس — التذكرة مفيهاش كود حالة علشان يتسجل في سيستم الحالات";
-    }
+    ({ warning } = await syncCaseDecision({
+      kind: "decision", ticketId: ticket.id, ticketNumber: ticket.ticketNumber, caseCode: ticket.caseCode, eventId,
+      text: finalCaseText({ label, amount: d.amount, rate: d.rate, duration: d.duration, committee: d.committee, text: d.text }, ticket.ticketNumber, actor.name),
+      committee: d.committee, by: actor.name, actorId: actor.userId,
+    }));
   }
 
   await notify({
@@ -185,6 +173,7 @@ export async function applyPreliminaryApproval(
   const newDeadline = slaDeadlineAfterTransfer(ticket.type as never, target.code, now);
   const body = `✅ موافقة مبدئية من قرارات مرسال\n${text}\n(التذكرة كملت لطبيب المتابعة — القرار النهائي هيتسجل هنا أول ما يتكتب)\n— ${opts.source === "cases" ? "من سيستم الحالات " : ""}بواسطة ${actor.name}`;
 
+  let eventId: string | null = null;
   await prisma.$transaction(async (tx) => {
     await tx.ticketTeam.deleteMany({ where: { ticketId: ticket.id, teamId: decisions.id } });
     await tx.ticketTeam.upsert({
@@ -200,30 +189,23 @@ export async function applyPreliminaryApproval(
       },
     });
     await tx.ticketComment.create({ data: { ticketId: ticket.id, authorId, kind: "note", body } });
-    await tx.ticketEvent.create({
+    eventId = (await tx.ticketEvent.create({
       data: {
         ticketId: ticket.id, actorId: actor.userId, action: "mersal_preliminary",
         metadata: { to: target.name, comment: text, source: opts.source, ...(opts.source === "cases" && { by: actor.name }) },
       },
-    });
+      select: { id: true },
+    })).id;
   });
 
-  // موافقة من هنا → «قرار» في ملف الحالة في سيستم الحالات (اللي جاية من هناك ما بترجعش علشان ما تتكررش)
+  // موافقة من هنا → «قرار» في ملف الحالة في سيستم الحالات (ولو فشلت بتتعاد لوحدها — case-sync.ts).
+  // اللي جاية من هناك ما بترجعش علشان ما تتكررش
   let warning: string | undefined;
   if (opts.source === "tickets") {
-    const caseCode = normalizeDigits(ticket.caseCode ?? "").trim();
-    if (caseCode && casesEnabled()) {
-      try {
-        await pushCaseDecision(caseCode, `قرار مرسال: موافقة مبدئية\n${text}\n(القرار النهائي لسه — التذكرة كملت لطبيب المتابعة)\n— من نظام التذاكر (${ticket.ticketNumber}) بواسطة ${actor.name}`);
-        await prisma.ticketEvent.create({ data: { ticketId: ticket.id, actorId: actor.userId, action: "case_decision_synced", metadata: { code: caseCode } } });
-      } catch (e) {
-        const why = e instanceof Error ? e.message : "خطأ غير معروف";
-        warning = `الموافقة اتسجلت على التذكرة، لكن ماتسجلتش في سيستم الحالات: ${why}`;
-        await prisma.ticketEvent.create({ data: { ticketId: ticket.id, actorId: actor.userId, action: "case_decision_sync_failed", metadata: { code: caseCode, error: why } } });
-      }
-    } else if (!caseCode && casesEnabled()) {
-      warning = "الموافقة اتسجلت على التذكرة بس — التذكرة مفيهاش كود حالة علشان تتسجل في سيستم الحالات";
-    }
+    ({ warning } = await syncCaseDecision({
+      kind: "preliminary", ticketId: ticket.id, ticketNumber: ticket.ticketNumber, caseCode: ticket.caseCode, eventId,
+      text: prelimCaseText(text, ticket.ticketNumber, actor.name), by: actor.name, actorId: actor.userId,
+    }));
   }
 
   await notify({

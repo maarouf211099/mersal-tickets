@@ -237,6 +237,7 @@ model Ticket {
   donation          Donation?
   devicesWith       Device[]           @relation("DeviceCurrentTicket")
   deviceEvents      DeviceEvent[]
+  caseDecisionSyncs CaseDecisionSync[]
 
   @@index([status])
   @@index([type])
@@ -300,6 +301,28 @@ model TicketEvent {
   createdAt DateTime @default(now())
 
   @@index([ticketId, createdAt])
+}
+
+// قرار / موافقة مبدئية اتاخدت هنا ومستنية تتسجل «قرار» في ملف الحالة في سيستم الحالات (src/lib/case-sync.ts):
+// اللي فشل إرساله بيتعاد لوحده (2 / 5 / 15 / 30 دقيقة وبعدين كل ساعة — لحد 7 أيام). eventId = حدث القرار نفسه (مايتحطش مرتين)
+model CaseDecisionSync {
+  id           String    @id @default(cuid())
+  ticketId     String
+  ticket       Ticket    @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  eventId      String?   @unique
+  ticketNumber String
+  code         String
+  text         String
+  committee    String?
+  by           String?
+  attempts     Int       @default(0)
+  lastError    String?
+  nextAt       DateTime  @default(now())
+  doneAt       DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([doneAt, nextAt])
+  @@index([ticketId])
 }
 
 model Attachment {
