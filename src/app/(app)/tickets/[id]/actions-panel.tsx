@@ -9,7 +9,7 @@ import { RESEARCH_REQUEST_TYPES, SLA_CLASSES, SLA_CLASS_LABELS, type SlaClass } 
 import { toast } from "@/components/ui/toast";
 import {
   assignTicket, closeTicket, decideMersal, decideMersalPreliminary, decideResearch, deleteTicket, receiveTicket, reopenTicket,
-  transferTicket, triageTicket, updateTicketDetails,
+  setSlaClass, transferTicket, triageTicket, updateTicketDetails,
 } from "@/actions/tickets";
 
 type Perms = {
@@ -81,10 +81,13 @@ export function TicketActions(p: Props) {
       )}
 
       {p.perms.canTriage && (
-        <TriageCard pending={pending} onSubmit={(level, note, cls) => run("triage", `تم تصنيف الحالة — ${cls}`, () => triageTicket(p.ticketId, level, note, cls))}>
-          {/* التحويل جوه نفس كارت التصنيف — مكان واحد لطبيب الخط الساخن */}
-          {p.perms.canAct && !p.isDevice && transferCard(true)}
-        </TriageCard>
+        // التصنيف والتحويل حاجة واحدة: تصنيف + ملاحظة + «حوّل إلى» (طارئة / عاجلة / أي فريق تاني) + زرار واحد
+        <TriageCard pending={pending} busy={busy === "triage"} targets={p.perms.canAct && !p.isDevice ? p.targets : []}
+          onTriage={(level, note, cls) => run("triage", `تم تصنيف الحالة — ${cls}`, () => triageTicket(p.ticketId, level, note, cls))}
+          onTransfer={(teamId, note, name, rType, cls, clear) => run("triage", `تم التحويل إلى ${name}${rType ? ` — ${rType}` : ""}`, async () => {
+            if (cls) { const r = await setSlaClass(p.ticketId, cls); if (!r.ok) return r; }
+            return transferTicket(p.ticketId, teamId, note, rType);
+          }, clear)} />
       )}
       {p.perms.canMersalDecide && !p.isDevice && p.mersalInCases && (
         <Card title="⚖️ قرار مرسال" tone="doctor">
@@ -166,33 +169,68 @@ function Card({ title, children, tone, icon }: { title: string; children: React.
   );
 }
 
-function TriageCard({ pending, onSubmit, children }: { pending: boolean; onSubmit: (l: "emergency" | "urgent", note: string, cls: SlaClass) => void; children?: React.ReactNode }) {
+function TriageCard({ pending, busy, targets, onTriage, onTransfer }: {
+  pending: boolean; busy: boolean;
+  targets: { id: string; name: string; isResearch?: boolean }[];
+  onTriage: (l: "emergency" | "urgent", note: string, cls: SlaClass) => void;
+  onTransfer: (teamId: string, note: string, name: string, rType: string | undefined, cls: SlaClass | undefined, clear: () => void) => void;
+}) {
   const [note, setNote] = useState("");
   const [cls, setCls] = useState<SlaClass | "">("");
+  const [dest, setDest] = useState("");
+  const [rType, setRType] = useState("");
   const HINT: Record<SlaClass, string> = { A: "8 ساعات", B: "24 ساعة", C: "48 ساعة" };
+  const isTriage = dest === "emergency" || dest === "urgent";
+  const team = targets.find((t) => t.id === dest);
+  const needType = !!team?.isResearch;
+  const ready = !!dest && (isTriage ? !!cls : !!team && (!needType || !!rType));
+  const clear = () => { setNote(""); setCls(""); setDest(""); setRType(""); };
+  const submit = () => {
+    if (!ready) return;
+    if (isTriage) onTriage(dest as "emergency" | "urgent", note, cls as SlaClass);
+    else if (team) onTransfer(team.id, note, team.name, needType ? rType : undefined, cls || undefined, clear);
+  };
   return (
-    <Card title="🩺 تصنيف طبيب الخط الساخن" tone="doctor">
-      <p className="mb-1.5 text-xs font-semibold text-slate-600">تصنيف الـSLA <span className="text-red-500">*</span></p>
+    <Card title="🩺 تصنيف وتحويل — طبيب الخط الساخن" tone="doctor">
+      <p className="mb-1.5 text-xs font-semibold text-slate-600">تصنيف الـSLA {isTriage || !dest ? <span className="text-red-500">*</span> : <span className="font-normal text-slate-400">(اختياري)</span>}</p>
       <div className="mb-3 grid grid-cols-3 gap-1.5">
         {SLA_CLASSES.map((c) => (
-          <button key={c} type="button" aria-pressed={cls === c} onClick={() => setCls(c)} title={SLA_CLASS_LABELS[c]}
+          <button key={c} type="button" aria-pressed={cls === c} onClick={() => setCls(cls === c ? "" : c)} title={SLA_CLASS_LABELS[c]}
             className={`rounded-xl border px-2 py-2 text-center transition ${cls === c ? "border-ink-800 bg-ink-800 text-white shadow" : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"}`}>
             <span className="block text-lg font-extrabold leading-none">{c}</span>
             <span className={`mt-1 block text-[10.5px] ${cls === c ? "text-white/80" : "text-slate-500"}`}>{SLA_CLASS_LABELS[c].split(" — ")[1]} · {HINT[c]}</span>
           </button>
         ))}
       </div>
-      <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="ملاحظة الطبيب (اختياري)" className="min-h-[70px]" />
-      <div className="mt-3 grid grid-cols-1 gap-2">
-        <Button type="button" variant="danger" disabled={pending || !cls} onClick={() => cls && onSubmit("emergency", note, cls)}>
-          طارئة ← الأبحاث أولاً
-        </Button>
-        <Button type="button" variant="primary" disabled={pending || !cls} onClick={() => cls && onSubmit("urgent", note, cls)}>
-          عاجلة ← طبيب المتابعة + الأبحاث معًا
-        </Button>
-      </div>
-      {!cls && <p className="mt-2 text-xs text-slate-500">اختار A أو B أو C الأول.</p>}
-      {children}
+      <p className="mb-1.5 text-xs font-semibold text-slate-600">حوّل إلى <span className="text-red-500">*</span></p>
+      <Select value={dest} onChange={(e) => { setDest(e.target.value); setRType(""); }} aria-label="حوّل إلى">
+        <option value="">اختر...</option>
+        <optgroup label="التصنيف الطبي">
+          <option value="emergency">🔴 طارئة ← الأبحاث أولاً</option>
+          <option value="urgent">🟢 عاجلة ← طبيب المتابعة + الأبحاث معًا</option>
+        </optgroup>
+        {targets.length > 0 && (
+          <optgroup label="فريق تاني">
+            {targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </optgroup>
+        )}
+      </Select>
+      {needType && (
+        <div className="animate-expand mt-2">
+          <p className="mb-1.5 text-xs font-semibold text-slate-600">نوع الطلب للأبحاث <span className="text-red-500">*</span></p>
+          <div className="grid grid-cols-3 gap-1.5">
+            {RESEARCH_REQUEST_TYPES.map((x) => (
+              <button key={x} type="button" onClick={() => setRType(x)} aria-pressed={rType === x}
+                className={`rounded-lg border px-2 py-2 text-sm transition ${rType === x ? "border-amber-500 bg-amber-50 font-semibold text-amber-900" : "border-slate-200 text-slate-600 hover:border-slate-300"}`}>{x}</button>
+            ))}
+          </div>
+        </div>
+      )}
+      <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="ملاحظة الطبيب / سبب التحويل (اختياري)" className="mt-2 min-h-[70px]" />
+      <Button type="button" className="mt-3 w-full" variant={dest === "emergency" ? "danger" : "primary"} loading={busy} disabled={pending || !ready} onClick={submit}>
+        {dest === "emergency" ? "طارئة ← الأبحاث أولاً" : dest === "urgent" ? "عاجلة ← طبيب المتابعة + الأبحاث معًا" : team ? `تحويل إلى ${team.name}` : "تحويل"}
+      </Button>
+      {isTriage && !cls && <p className="mt-2 text-xs text-slate-500">اختار A أو B أو C الأول.</p>}
     </Card>
   );
 }
