@@ -71,7 +71,7 @@ export function slaLabel(type: TicketType, sla: Record<TicketType, number> = SLA
   return minutesLabel(sla[type]);
 }
 
-export type SlaState = "within" | "warning" | "breached" | "met" | "none";
+export type SlaState = "within" | "warning" | "breached" | "met" | "closed" | "none";
 
 // التيكت المقفولة: met لو اتقفلت قبل الموعد، breached لو بعده.
 // المفتوحة: warning بعد 80% من الوقت، breached بعد الموعد.
@@ -80,7 +80,8 @@ export function slaState(
   now: Date = new Date(),
 ): SlaState {
   if (!hasSla(t)) return "none";
-  if (t.closedAt) return t.closedAt <= t.slaDeadline ? "met" : "breached";
+  // التذكرة اتقفلت: مابتتكتبش «متأخر» تاني (بطلب المدير) — اتقفلت بعد المهلة = «أُغلقت» بس
+  if (t.closedAt) return t.closedAt <= t.slaDeadline ? "met" : "closed";
   if (now >= t.slaDeadline) return "breached";
   const total = t.slaDeadline.getTime() - t.createdAt.getTime();
   const elapsed = now.getTime() - t.createdAt.getTime();

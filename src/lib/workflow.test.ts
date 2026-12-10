@@ -20,7 +20,7 @@ test("SLA state for open and closed tickets", () => {
   assert.equal(slaState(t, mins(25)), "warning");
   assert.equal(slaState(t, mins(31)), "breached");
   assert.equal(slaState({ ...t, closedAt: mins(20) }, mins(500)), "met");
-  assert.equal(slaState({ ...t, closedAt: mins(40) }, mins(500)), "breached");
+  assert.equal(slaState({ ...t, closedAt: mins(40) }, mins(500)), "closed");
 });
 
 const team = (id: string, extra: Partial<TeamLite> = {}): TeamLite => ({

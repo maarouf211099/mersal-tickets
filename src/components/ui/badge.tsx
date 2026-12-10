@@ -6,6 +6,7 @@ const slaMap: Record<SlaState, { label: string; cls: string; dot?: boolean }> = 
   warning:  { label: "قارب على الانتهاء", cls: "bg-amber-100 text-amber-800" },
   breached: { label: "متأخر",         cls: "bg-red-100 text-red-800", dot: true },
   met:      { label: "أُغلقت في الموعد", cls: "bg-slate-100 text-slate-700" },
+  closed:   { label: "أُغلقت", cls: "bg-slate-100 text-slate-700" },
   none:     { label: "بدون مهلة", cls: "bg-slate-100 text-slate-500" },
 };
 
