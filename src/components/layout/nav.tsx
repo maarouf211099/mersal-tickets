@@ -108,23 +108,23 @@ export function Nav({ user, initialUnread }: { user: NavUser; initialUnread: num
   return (
     <>
       <nav className="sticky top-0 z-40 px-2 pt-2 no-print sm:px-4 sm:pt-3">
-        <div className={cn("nav-glass mx-auto flex h-[60px] max-w-[1400px] items-center gap-2 rounded-2xl px-3 transition-all duration-300 sm:px-5", scrolled && "nav-glass-scrolled")}>
+        <div className={cn("nav-ink mx-auto flex h-[62px] max-w-[1400px] items-center gap-2 rounded-2xl px-3 transition-all duration-300 sm:px-4", scrolled && "nav-ink-scrolled")}>
           {/* Logo */}
           <Link href="/dashboard" className="shrink-0 group">
             <div className="transition-transform duration-200 group-hover:scale-105">
-              <Logo size={38} />
+              <Logo size={38} onDark />
             </div>
           </Link>
 
           {/* Primary Navigation */}
-          <div className="hidden lg:flex items-center gap-1 mr-2">
+          <div className="mr-2 hidden items-center gap-0.5 rounded-xl bg-white/[0.06] p-1 ring-1 ring-white/10 lg:flex">
             {primaryNav.map((it) => (
               <NavLink key={it.href} {...it} active={isActive(it.href)} />
             ))}
           </div>
 
           {/* Divider */}
-          <div className="hidden lg:block h-6 w-px bg-ink-900/10" />
+          <div className="hidden lg:block h-6 w-px bg-white/15" />
 
           {/* Utility Navigation */}
           <div className="hidden lg:flex items-center gap-1">
@@ -138,7 +138,7 @@ export function Nav({ user, initialUnread }: { user: NavUser; initialUnread: num
             <div className="relative hidden lg:block">
               <button type="button" onClick={() => setAdminOpen(!adminOpen)} aria-expanded={adminOpen}
                 className={cn("flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium transition-all duration-200",
-                  adminNav.some((it) => isActive(it.href)) ? "bg-ink-800 text-white shadow-sm shadow-ink-900/20" : "text-ink-800/80 hover:bg-ink-900/[0.07] hover:text-ink-900")}>
+                  adminNav.some((it) => isActive(it.href)) ? "bg-white text-ink-900 shadow-sm" : "text-white/75 hover:bg-white/10 hover:text-white")}>
                 <GearIcon className="h-4 w-4" />
                 <span className="hidden xl:inline">الإدارة</span>
                 <svg viewBox="0 0 24 24" className={cn("h-3.5 w-3.5 opacity-70 transition-transform", adminOpen && "rotate-180")} fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
@@ -164,30 +164,31 @@ export function Nav({ user, initialUnread }: { user: NavUser; initialUnread: num
           <div className="flex-1" />
 
           {/* Quick Action Buttons - "جديد" */}
-          <div className="hidden min-[1700px]:flex items-center gap-2">
-            {user.role !== "viewer" && <QuickAdd href="/tickets/new" label="تذكرة" color="teal" />}
+          <div className="hidden lg:flex items-center gap-2">
+            {user.role !== "viewer" && <QuickAdd href="/tickets/new" label="تذكرة جديدة" color="teal" />}
           </div>
 
           {/* Search — بيفتح البحث السريع (Ctrl+K) */}
           <button type="button" onClick={openQuickSearch} title="بحث (Ctrl+K)" aria-label="بحث"
-            className="group flex h-9 shrink-0 items-center gap-2 rounded-full bg-white/55 px-3 text-sm text-slate-500 ring-1 ring-ink-900/10 transition-all hover:bg-white hover:text-ink-900 hover:shadow-sm min-[1400px]:w-56">
+            className="group flex h-9 shrink-0 items-center gap-2 rounded-full bg-white/10 px-3 text-sm text-white/70 ring-1 ring-white/15 transition-all hover:bg-white/15 hover:text-white min-[1560px]:w-56">
             <SearchIcon className="h-4 w-4 shrink-0" />
-            <span className="hidden min-[1400px]:inline">بحث عن تذكرة…</span>
-            <kbd className="mr-auto hidden rounded bg-ink-900/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-slate-400 min-[1400px]:inline" dir="ltr">Ctrl K</kbd>
+            <span className="hidden min-[1560px]:inline">بحث عن تذكرة…</span>
+            <kbd className="mr-auto hidden rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-white/60 min-[1560px]:inline" dir="ltr">Ctrl K</kbd>
           </button>
 
           {/* User Menu */}
           <div className="relative">
             <button
               onClick={() => setMenuOpen(!menuOpen)}
-              className="flex items-center gap-2 rounded-full p-1 pl-3 transition-all hover:bg-ink-900/[0.07]"
+              className="flex items-center gap-2 rounded-full p-1 pl-3 transition-all hover:bg-white/10"
             >
-              <span className="hidden sm:block text-sm font-semibold text-ink-900">
-                {displayName(user.name)}
+              <span className="hidden text-right leading-tight sm:block">
+                <span className="block text-sm font-semibold text-white">{displayName(user.name)}</span>
+                <span className="block text-[10.5px] text-white/55">{roleAr}</span>
               </span>
-              <span className="relative flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-brand-500 to-ink-700 text-sm font-bold text-white shadow-sm ring-2 ring-white transition-transform hover:scale-105">
+              <span className="relative flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-accent-300 to-accent-500 text-sm font-bold text-ink-950 shadow-sm ring-2 ring-white/30 transition-transform hover:scale-105">
                 {user.name.charAt(0)}
-                <span className="absolute -bottom-0.5 -left-0.5 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
+                <span className="absolute -bottom-0.5 -left-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-ink-900" />
               </span>
             </button>
 
@@ -243,15 +244,15 @@ export function Nav({ user, initialUnread }: { user: NavUser; initialUnread: num
 
       {/* شريط التنقل السفلي — الموبايل والتابلت */}
       <div className="fixed inset-x-0 bottom-0 z-40 px-2 pb-2 lg:hidden no-print">
-        <div className="nav-glass nav-glass-scrolled pb-safe mx-auto grid max-w-md grid-cols-5 items-end rounded-2xl px-2 pt-1.5">
+        <div className="nav-ink nav-ink-scrolled pb-safe mx-auto grid max-w-md grid-cols-5 items-end rounded-2xl px-2 pt-1.5">
           <TabLink href="/dashboard" label="الرئيسية" icon={HomeIcon} active={isActive("/dashboard")} />
           <TabLink href="/tickets" label="التذاكر" icon={TicketIcon} active={isActive("/tickets") && pathname !== "/tickets/new"} />
           {user.role !== "viewer" ? (
             <Link href="/tickets/new" aria-label="تذكرة جديدة" className="-mt-6 flex flex-col items-center gap-0.5">
-              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-lg shadow-brand-600/30 ring-4 ring-white transition active:scale-95">
+              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-lg shadow-black/30 ring-4 ring-ink-900 transition active:scale-95">
                 <PlusIcon className="h-6 w-6" />
               </span>
-              <span className="text-[10px] font-medium text-slate-500">جديدة</span>
+              <span className="text-[10px] font-medium text-white/60">جديدة</span>
             </Link>
           ) : <span />}
           <TabLink href="/notifications" label="الإشعارات" icon={BellIcon} active={isActive("/notifications")} badge={unread} />
@@ -309,15 +310,15 @@ function NavLink({ href, label, icon: Icon, active, badge }: {
       className={cn(
         "group relative flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium transition-all duration-200",
         active
-          ? "bg-ink-800 text-white shadow-sm shadow-ink-900/20"
-          : "text-ink-800/80 hover:bg-ink-900/[0.07] hover:text-ink-900"
+          ? "bg-white text-ink-900 shadow-sm shadow-black/20"
+          : "text-white/75 hover:bg-white/10 hover:text-white"
       )}
     >
       <Icon className={cn("h-4 w-4 transition-transform duration-200", active ? "" : "group-hover:scale-110")} />
       {/* على الشاشات المتوسطة الأيقونة بس — الاسم بيظهر في التلميح */}
       <span className="hidden xl:inline">{label}</span>
       {typeof badge === "number" && badge > 0 && (
-        <span className="ml-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white animate-pulse-scale">
+        <span className="ml-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white ring-2 ring-ink-900 animate-pulse-scale">
           {badge > 99 ? "99+" : badge}
         </span>
       )}
@@ -326,7 +327,7 @@ function NavLink({ href, label, icon: Icon, active, badge }: {
         <span className="hidden" />
       )}
       {active && (
-        <span className="absolute -bottom-1 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-accent-500" />
+        <span className="absolute -bottom-[5px] left-1/2 h-[3px] w-5 -translate-x-1/2 rounded-full bg-accent-400" />
       )}
     </Link>
   );
@@ -337,8 +338,8 @@ function TabLink({ href, label, icon: Icon, active, badge }: {
 }) {
   return (
     <Link href={href} aria-current={active ? "page" : undefined}
-      className={cn("relative flex flex-col items-center gap-0.5 py-1 transition-colors", active ? "text-brand-700" : "text-slate-500")}>
-      <span className={cn("flex h-7 w-12 items-center justify-center rounded-full transition-colors", active && "bg-brand-50")}>
+      className={cn("relative flex flex-col items-center gap-0.5 py-1 transition-colors", active ? "text-white" : "text-white/60")}>
+      <span className={cn("flex h-7 w-12 items-center justify-center rounded-full transition-colors", active && "bg-white/15 text-accent-300")}>
         <Icon className="h-5 w-5" />
       </span>
       <span className="text-[10px] font-medium">{label}</span>
@@ -360,12 +361,12 @@ function QuickAdd({ href, label, color }: { href: string; label: string; color: 
     <Link
       href={href}
       className={cn(
-        "group inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold transition-all duration-200 hover:shadow-md hover:-translate-y-0.5",
+        "group inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-sm font-bold shadow-sm shadow-black/20 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md",
         styles
       )}
     >
-      <PlusIcon className="h-3.5 w-3.5 transition-transform duration-200 group-hover:rotate-90" />
-      {label}
+      <PlusIcon className="h-4 w-4 transition-transform duration-200 group-hover:rotate-90" />
+      <span className="hidden xl:inline">{label}</span>
     </Link>
   );
 }

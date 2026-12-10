@@ -271,3 +271,46 @@ input, textarea, select { transition: border-color 0.15s ease, box-shadow 0.2s e
 .data-table td, .tabular-nums { font-variant-numeric: tabular-nums; }
 
 h1, h2, h3 { letter-spacing: -0.01em; }
+
+/* ─── v3: الشريط العلوي حبر مرسال شفاف (تركوازي غامق مغبّش) ─── */
+.nav-ink {
+  background:
+    radial-gradient(420px 120px at 92% -40%, rgba(45, 212, 191, 0.28), transparent 70%),
+    radial-gradient(360px 120px at 8% 140%, rgba(240, 180, 41, 0.16), transparent 70%),
+    linear-gradient(110deg, rgba(7, 47, 45, 0.86), rgba(13, 79, 75, 0.8));
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  backdrop-filter: blur(18px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 1px 0 0 rgba(255, 255, 255, 0.08) inset, 0 14px 34px -18px rgba(4, 32, 31, 0.6);
+  color: white;
+}
+.nav-ink-scrolled {
+  background:
+    radial-gradient(420px 120px at 92% -40%, rgba(45, 212, 191, 0.24), transparent 70%),
+    linear-gradient(110deg, rgba(7, 47, 45, 0.93), rgba(13, 79, 75, 0.9));
+  box-shadow: 0 1px 0 0 rgba(255, 255, 255, 0.08) inset, 0 18px 44px -18px rgba(4, 32, 31, 0.75);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .nav-ink, .nav-ink-scrolled { background: #0a3f3c; }
+}
+
+/* الصفحات: كروت وجداول وخانات أنضف */
+.card { border-color: #e1e8e6; }
+.card > h2:first-child, .card > h3:first-child { color: #0a3f3c; }
+.data-table thead { background: linear-gradient(180deg, #f6faf9, #eef4f3); color: #3f5856; }
+.data-table th { letter-spacing: 0.01em; }
+.data-table tbody tr:hover { background: #f0fbf8; box-shadow: inset -3px 0 0 #14b8a6; }
+input:not([type=checkbox]):not([type=radio]):not([type=range]):focus,
+textarea:focus, select:focus {
+  border-color: #14b8a6 !important;
+  box-shadow: 0 0 0 4px rgba(20, 184, 166, 0.14);
+}
+.app-bg { position: relative; isolation: isolate; }
+.app-bg::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background-image: radial-gradient(rgba(13, 79, 75, 0.07) 1px, transparent 1px);
+  background-size: 22px 22px;
+  mask-image: linear-gradient(180deg, black, transparent 55%);
+  -webkit-mask-image: linear-gradient(180deg, black, transparent 55%);
+}
+@media print { .app-bg::before { display: none; } }
