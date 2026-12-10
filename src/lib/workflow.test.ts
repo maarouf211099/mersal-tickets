@@ -195,3 +195,19 @@ test("stage plan: follow-up hour starts only right after the final decision — 
   p = planStages({ ...base, finalDecisionAt: T(2), holderCodes: [TEAM.FOLLOWUP_DOCTOR], visitAt: { [TEAM.FOLLOWUP_DOCTOR]: T(0) }, stages: [decDone] }, T(3));
   assert.deepEqual(p, { end: [], start: [{ stage: "followup", at: T(2) }] });
 });
+
+test("فريق المفوضية مابيحوّلش للأبحاث ولا للقرارات", () => {
+  const mk = (id: string, code: string | null, name: string, isReceiver = true, transferOnlyFromId: string | null = null) =>
+    ({ id, code, name, isActive: true, isReceiver, transferOnlyFromId });
+  const teams = [
+    mk("c", "COMM", "فريق المفوضية"), mk("eh", TEAM.EMERGENCY_HOTLINE, "خط طوارئ مرسال"),
+    mk("d", TEAM.MERSAL_DECISIONS, "قرارات مرسال"), mk("r", TEAM.RESEARCH, "الأبحاث", false, "hd"), mk("hd", TEAM.HOTLINE_DOCTOR, "طبيب", false, "eh"),
+  ];
+  const ids = (xs: { id: string }[]) => xs.map((x) => x.id).sort();
+  // المفوضية ماسكة التذكرة والأبحاث عدّت عليها قبل كده
+  assert.deepEqual(ids(transferTargetsForTicket(teams, ["c"], false, ["c"], "emergency", ["r"])), ["eh"]);
+  // المدير عادي
+  assert.ok(ids(transferTargetsForTicket(teams, ["c"], true, ["c"], "emergency", ["r"])).includes("d"));
+  // خط الطوارئ لسه بيحوّل للقرارات
+  assert.ok(ids(transferTargetsForTicket(teams, ["eh"], false, ["eh"], "emergency")).includes("d"));
+});

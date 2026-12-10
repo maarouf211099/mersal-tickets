@@ -60,6 +60,11 @@ export function TicketActions(p: Props) {
 
   const nothing = !p.perms.canAct && !p.perms.canReopen && !p.perms.canDelete;
 
+  const transferCard = (bare: boolean) => (
+    <TransferCard bare={bare} targets={p.targets} pending={pending} busy={busy === "transfer"} researchTypeOptional={p.researchTypeOptional}
+      onSubmit={(teamId, note, name, rType, clear) => run("transfer", `تم التحويل إلى ${name}${rType ? ` — ${rType}` : ""}`, () => transferTicket(p.ticketId, teamId, note, rType), clear)} />
+  );
+
   return (
     <div className="space-y-4">
       {err && <div className="animate-expand rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{err}</div>}
@@ -75,7 +80,12 @@ export function TicketActions(p: Props) {
         </div>
       )}
 
-      {p.perms.canTriage && <TriageCard pending={pending} onSubmit={(level, note, cls) => run("triage", `تم تصنيف الحالة — ${cls}`, () => triageTicket(p.ticketId, level, note, cls))} />}
+      {p.perms.canTriage && (
+        <TriageCard pending={pending} onSubmit={(level, note, cls) => run("triage", `تم تصنيف الحالة — ${cls}`, () => triageTicket(p.ticketId, level, note, cls))}>
+          {/* التحويل جوه نفس كارت التصنيف — مكان واحد لطبيب الخط الساخن */}
+          {p.perms.canAct && !p.isDevice && transferCard(true)}
+        </TriageCard>
+      )}
       {p.perms.canMersalDecide && !p.isDevice && p.mersalInCases && (
         <Card title="⚖️ قرار مرسال" tone="doctor">
           <p className="text-sm leading-relaxed text-slate-700">
@@ -96,10 +106,7 @@ export function TicketActions(p: Props) {
         onPrelim={(t, clear) => run("mersal-prelim", PRELIM_OK, () => decideMersalPreliminary(p.ticketId, t), clear)} />}
       {p.perms.canResearch && <ResearchCard pending={pending} onSubmit={(d, c) => run("research", d === "accepted" ? "تم قبول الحالة" : "تم رفض الحالة وإغلاق التذكرة", () => decideResearch(p.ticketId, d, c))} />}
 
-      {p.perms.canAct && !p.isDevice && (
-        <TransferCard targets={p.targets} pending={pending} busy={busy === "transfer"} researchTypeOptional={p.researchTypeOptional}
-          onSubmit={(teamId, note, name, rType, clear) => run("transfer", `تم التحويل إلى ${name}${rType ? ` — ${rType}` : ""}`, () => transferTicket(p.ticketId, teamId, note, rType), clear)} />
-      )}
+      {p.perms.canAct && !p.isDevice && !p.perms.canTriage && transferCard(false)}
 
       {p.perms.canAct && (
         <Card title="المسؤول عن التذكرة" icon="👤">
@@ -159,7 +166,7 @@ function Card({ title, children, tone, icon }: { title: string; children: React.
   );
 }
 
-function TriageCard({ pending, onSubmit }: { pending: boolean; onSubmit: (l: "emergency" | "urgent", note: string, cls: SlaClass) => void }) {
+function TriageCard({ pending, onSubmit, children }: { pending: boolean; onSubmit: (l: "emergency" | "urgent", note: string, cls: SlaClass) => void; children?: React.ReactNode }) {
   const [note, setNote] = useState("");
   const [cls, setCls] = useState<SlaClass | "">("");
   const HINT: Record<SlaClass, string> = { A: "8 ساعات", B: "24 ساعة", C: "48 ساعة" };
@@ -185,6 +192,7 @@ function TriageCard({ pending, onSubmit }: { pending: boolean; onSubmit: (l: "em
         </Button>
       </div>
       {!cls && <p className="mt-2 text-xs text-slate-500">اختار A أو B أو C الأول.</p>}
+      {children}
     </Card>
   );
 }
@@ -309,8 +317,8 @@ function MersalDecisionCard({ pending, busy, onSubmit, onPrelim }: {
   );
 }
 
-function TransferCard({ targets, pending, busy, onSubmit, researchTypeOptional }: {
-  targets: { id: string; name: string; isResearch?: boolean }[]; pending: boolean; busy: boolean; researchTypeOptional?: boolean;
+function TransferCard({ targets, pending, busy, onSubmit, researchTypeOptional, bare }: {
+  targets: { id: string; name: string; isResearch?: boolean }[]; pending: boolean; busy: boolean; researchTypeOptional?: boolean; bare?: boolean;
   onSubmit: (teamId: string, note: string, name: string, researchType: string | undefined, clear: () => void) => void;
 }) {
   const [teamId, setTeamId] = useState("");
@@ -319,8 +327,8 @@ function TransferCard({ targets, pending, busy, onSubmit, researchTypeOptional }
   const target = targets.find((t) => t.id === teamId);
   const showType = !!target?.isResearch;
   const needType = showType && !researchTypeOptional;
-  return (
-    <Card title="التحويل إلى فريق آخر" icon="↪️">
+  const body = (
+    <>
       <Select value={teamId} onChange={(e) => { setTeamId(e.target.value); setRType(""); }}>
         <option value="">اختر الفريق...</option>
         {targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
@@ -339,8 +347,12 @@ function TransferCard({ targets, pending, busy, onSubmit, researchTypeOptional }
       <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="سبب التحويل / ملاحظة (اختياري)" className="mt-2 min-h-[60px]" />
       <Button type="button" className="mt-2 w-full" disabled={pending || !teamId || (needType && !rType)} loading={busy}
         onClick={() => onSubmit(teamId, note, target?.name ?? "", showType && rType ? rType : undefined, () => { setTeamId(""); setNote(""); setRType(""); })}>تحويل</Button>
-    </Card>
+    </>
   );
+  // bare = جوه كارت تاني (كارت تصنيف طبيب الخط الساخن)
+  return bare
+    ? <div className="mt-4 border-t border-dashed border-pink-200 pt-4"><h4 className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-slate-800">↪️ أو حوّلها لفريق تاني</h4>{body}</div>
+    : <Card title="التحويل إلى فريق آخر" icon="↪️">{body}</Card>;
 }
 
 function AssignForm({ assignable, current, pending, busy, onSave }: {

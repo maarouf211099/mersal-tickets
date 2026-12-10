@@ -204,7 +204,13 @@ export type TeamLite = {
   isActive: boolean;
   isReceiver: boolean;
   transferOnlyFromId: string | null;
+  name?: string;
 };
+
+// فريق المفوضية (متعمل من لوحة المدير — مالوش كود ثابت): بيتعرف من اسمه
+export function isCommissionTeam(t: { name?: string } | undefined): boolean {
+  return !!t?.name && /مفوض/.test(t.name);
+}
 
 // التيمات اللي المستخدم يقدر يحوّل لها (أو يختارها وقت الإنشاء)
 // - تيم مقيد (transferOnlyFrom): يظهر بس لأعضاء التيم المسموح له (والمدير)
@@ -272,6 +278,18 @@ export function mersalDecisionTarget(d: MersalDecision): string {
 }
 
 export function transferTargetsForTicket<T extends TeamLite>(
+  teams: T[], actorTeamIds: string[], isManager: boolean, holderIds: string[], ticketType?: string, visitedIds: string[] = [],
+): T[] {
+  const out = transferTargetsInner(teams, actorTeamIds, isManager, holderIds, ticketType, visitedIds);
+  // فريق المفوضية مابيحوّلش للأبحاث ولا للقرارات (بطلب المدير) — لو المستخدم بيشتغل على التذكرة من فريق المفوضية بس
+  if (isManager) return out;
+  const holding = actorTeamIds.filter((id) => holderIds.includes(id));
+  const acting = (holding.length ? holding : actorTeamIds).map((id) => teams.find((t) => t.id === id));
+  if (!acting.length || !acting.every((t) => isCommissionTeam(t))) return out;
+  return out.filter((t) => t.code !== TEAM.RESEARCH && t.code !== TEAM.MERSAL_DECISIONS);
+}
+
+function transferTargetsInner<T extends TeamLite>(
   teams: T[], actorTeamIds: string[], isManager: boolean, holderIds: string[], ticketType?: string, visitedIds: string[] = [],
 ): T[] {
   // تذكرة تبرع عيني بتتحول لفرق استقبال التبرعات بس
