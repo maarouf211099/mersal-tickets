@@ -23,6 +23,10 @@ export function describeEvent(action: string, metadata: unknown): string {
     case "case_medical_sync_failed": return m.final
       ? `⚠️ تحديث طبيب المتابعة ماتسجلش في سيستم الحالات نهائيًا (${m.code ?? ""}): ${m.error ?? ""} — سجّله يدوي في ملف الحالة`
       : `تحديث طبيب المتابعة ماتسجلش في سيستم الحالات (${m.code ?? ""}): ${m.error ?? ""}${m.queued ? " — هيتعاد لوحده" : ""}`;
+    case "case_registered": return m.existing
+      ? `🗂️ الحالة موجودة في سيستم الحالات بكود ${m.code ?? ""}${m.why === "nationalId" ? " (نفس الرقم القومي)" : ""} — اتربطت بالتذكرة`
+      : `🗂️ اتسجلت حالة جديدة في سيستم الحالات بكود ${m.code ?? ""}${m.service ? ` — الخدمة: ${m.service}` : ""}`;
+    case "case_register_failed": return `⚠️ الحالة ماتسجلتش في سيستم الحالات: ${m.error ?? ""} — سجّلها من هناك واكتب الكود في التذكرة`;
     case "bulk_assigned": return `أُسندت إلى ${m.to ?? "—"} (توزيع جماعي)`;
     case "stage_sla_breached": return `⏰ عدّت مهلة ${m.label ?? ""} (تصنيف ${m.slaClass ?? ""})`;
     case "sla_class_changed": return `تصنيف الـSLA اتغيّر من ${m.from ?? "—"} إلى ${m.to ?? "—"}`;

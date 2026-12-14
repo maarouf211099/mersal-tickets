@@ -149,7 +149,8 @@ export function caseDecisionSyncEnabled() {
 }
 
 // POST على أول عنوان بيرد — مابيكررش الإرسال على عنوان تاني لو الأول وصل (علشان القرار مايتسجلش مرتين)
-async function casesPost(path: string, headers: Record<string, string>, body: unknown): Promise<{ status: number; j: { ok?: boolean; error?: string; duplicate?: boolean } }> {
+type PostReply = { ok?: boolean; error?: string; duplicate?: boolean; code?: number | string; existing?: boolean; why?: string };
+async function casesPost(path: string, headers: Record<string, string>, body: unknown): Promise<{ status: number; j: PostReply }> {
   const reasons: string[] = [];
   for (const base of caseBases()) {
     let r: Response;
@@ -164,7 +165,7 @@ async function casesPost(path: string, headers: Record<string, string>, body: un
       reasons.push(netReason(e, base));
       continue;
     }
-    return { status: r.status, j: (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; duplicate?: boolean } };
+    return { status: r.status, j: (await r.json().catch(() => ({}))) as PostReply };
   }
   throw new Error(`مش قادر يوصل لسيستم الحالات — ${reasons.join(" / ") || "مفيش عنوان (CASES_URL)"}`);
 }
@@ -211,4 +212,49 @@ export async function pushCaseDecision(
   if (status === 401) throw new Error(j.error || "مفتاح سيستم الحالات غير صالح");
   if (status < 200 || status >= 300 || j.error) throw new Error(j.error || `سيستم الحالات رجّع خطأ (${status})`);
   return {};
+}
+
+// ─── 🆕 تسجيل حالة جديدة في سيستم الحالات من التذكرة ───
+// بالسر المشترك على /api/integrations/new-case-lookups (القوايم) و /api/integrations/ticket-new-case (التسجيل — الكود بيرجع يتحفظ على التذكرة).
+// الخدمة: من خدمات الطوارئ في سيستم الحالات بس، أو فاضية.
+export function caseRegisterEnabled() {
+  return caseBases().length > 0 && !!process.env.CASES_WEBHOOK_SECRET?.trim();
+}
+export type NewCaseLookups = { governorates: string[]; religions: string[]; services: string[] };
+let lookupsCache: { at: number; v: NewCaseLookups | null } | null = null;
+export async function fetchNewCaseLookups(): Promise<NewCaseLookups | null> {
+  if (!caseRegisterEnabled()) return null;
+  if (lookupsCache && Date.now() - lookupsCache.at < (lookupsCache.v ? 10 * 60_000 : 60_000)) return lookupsCache.v;
+  let v: NewCaseLookups | null = null;
+  for (const base of caseBases()) {
+    try {
+      const r = await fetch(`${base}/api/integrations/new-case-lookups`, {
+        headers: { "x-integration-secret": process.env.CASES_WEBHOOK_SECRET!.trim(), accept: "application/json" },
+        cache: "no-store", signal: AbortSignal.timeout(6000),
+      });
+      const j = (await r.json().catch(() => ({}))) as Partial<NewCaseLookups> & { ok?: boolean };
+      if (r.ok && j.ok) {
+        const arr = (x: unknown) => (Array.isArray(x) ? x.map(String).filter(Boolean) : []);
+        v = { governorates: arr(j.governorates), religions: arr(j.religions), services: arr(j.services) };
+      }
+      break;
+    } catch (e) {
+      console.error("[mersal-tickets] new-case lookups failed:", netReason(e, base));
+    }
+  }
+  lookupsCache = { at: Date.now(), v };
+  return v;
+}
+export type NewCasePayload = {
+  ticketNumber: string; by: string; name: string; mobile: string; phone?: string | null; age?: number | null;
+  gender?: string | null; nationality: string; nationalId?: string | null; description?: string | null; address?: string | null;
+  governorate: string; city: string; region?: string | null; religion: string; service?: string | null;
+};
+export async function registerCaseFromTicket(p: NewCasePayload): Promise<{ code: string; existing: boolean; why?: string }> {
+  if (!caseRegisterEnabled()) throw new Error("ربط سيستم الحالات غير مفعّل على السيرفر (CASES_URL + CASES_WEBHOOK_SECRET)");
+  const { status, j } = await casesPost("/api/integrations/ticket-new-case", { "x-integration-secret": process.env.CASES_WEBHOOK_SECRET!.trim() }, p);
+  if (status === 401) throw new Error("سيستم الحالات رفض السر المشترك (CASES_WEBHOOK_SECRET)");
+  if (status === 404) throw new Error("سيستم الحالات لسه نسخة قديمة من غير تسجيل الحالات من التذاكر");
+  if (status < 200 || status >= 300 || !j.ok || j.code == null) throw new Error(j.error || `سيستم الحالات رجّع خطأ (${status})`);
+  return { code: String(j.code), existing: !!j.existing, why: j.why };
 }

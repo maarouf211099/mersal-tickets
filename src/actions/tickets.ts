@@ -20,7 +20,7 @@ import {
 import { applySlaClass, syncStageSlaSoon } from "@/lib/stage-sla";
 import { applyMersalDecision, applyPreliminaryApproval, validateDecision } from "@/lib/mersal-decision";
 import { syncCaseMedical } from "@/lib/case-sync";
-import { caseDecisionSyncEnabled } from "@/lib/cases";
+import { caseDecisionSyncEnabled, caseRegisterEnabled, registerCaseFromTicket } from "@/lib/cases";
 
 type Result = { ok: true; warning?: string } | { ok: false; error: string };
 
@@ -135,7 +135,17 @@ const createMeta = z.object({
   teamId: z.string().min(1, "يُرجى اختيار الفريق الذي ستُحوَّل إليه التذكرة"),
 });
 
-export async function createTicket(form: FormData): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+// 🗂️ «سجّل الحالة في سيستم الحالات» — التذكرة من غير كود: المحافظة والمدينة والديانة إجباري، والمنطقة والخدمة (طوارئ) اختياري
+function readCaseReg(form: FormData, caseCode: string | null) {
+  if (String(form.get("caseReg") ?? "") !== "1" || caseCode || !caseRegisterEnabled()) return { reg: null } as const;
+  const s = (k: string) => normalizeDigits(String(form.get(k) ?? "")).replace(/\s+/g, " ").trim().slice(0, 120);
+  const reg = { governorate: s("caseGov"), city: s("caseCity"), region: s("caseRegion") || null, religion: s("caseReligion"), service: s("caseService") || null };
+  const miss = [["governorate", "المحافظة"], ["city", "المدينة"], ["religion", "الديانة"]].filter(([k]) => !reg[k as "city"]).map(([, l]) => l);
+  if (miss.length) return { error: `علشان الحالة تتسجل في سيستم الحالات لازم تكمّل: ${miss.join("، ")} — أو شيل علامة «سجّل الحالة»` } as const;
+  return { reg } as const;
+}
+
+export async function createTicket(form: FormData): Promise<{ ok: true; id: string; caseCode?: string; warning?: string } | { ok: false; error: string }> {
   try {
     const user = await requireUser();
     if (user.role === "viewer") return { ok: false, error: "غير مصرح" };
@@ -144,6 +154,9 @@ export async function createTicket(form: FormData): Promise<{ ok: true; id: stri
     if (!meta.success) return { ok: false, error: meta.error.issues[0]?.message ?? "بيانات غير صحيحة" };
     const details = readDetails(form);
     if ("error" in details) return { ok: false, error: details.error! };
+
+    const caseReg = readCaseReg(form, details.data.caseCode);
+    if ("error" in caseReg) return { ok: false, error: caseReg.error! };
 
     const files = pickFiles(form);
     const fileErr = validateFiles(files);
@@ -185,8 +198,30 @@ export async function createTicket(form: FormData): Promise<{ ok: true; id: stri
       body: details.data.beneficiaryName,
     });
 
+    // 🗂️ التذكرة اتحفظت — بعدين الحالة في سيستم الحالات (لو فشل التذكرة بتفضل والموظف بياخد تنبيه)
+    let caseCode: string | undefined, warning: string | undefined;
+    if (caseReg.reg) {
+      const d = details.data;
+      try {
+        const r = await registerCaseFromTicket({
+          ticketNumber, by: user.name, name: d.beneficiaryName, mobile: d.phone1, phone: d.phone2, age: d.age,
+          gender: d.gender, nationality: d.nationality, nationalId: d.nationalId, description: d.description, address: d.location,
+          ...caseReg.reg,
+        });
+        caseCode = r.code;
+        await prisma.ticket.updateMany({ where: { id: ticket.id, caseCode: null }, data: { caseCode: r.code } });
+        await prisma.ticketEvent.create({ data: { ticketId: ticket.id, actorId: user.id, action: "case_registered",
+          metadata: { code: r.code, existing: r.existing, why: r.why ?? null, service: caseReg.reg.service } } });
+        if (r.existing) warning = `الحالة موجودة قبل كده في سيستم الحالات بكود ${r.code}${r.why === "nationalId" ? " (نفس الرقم القومي)" : ""} — اتربطت بالتذكرة`;
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : "خطأ غير معروف";
+        warning = `التذكرة اتحفظت، بس الحالة ماتسجلتش في سيستم الحالات: ${msg}`;
+        await prisma.ticketEvent.create({ data: { ticketId: ticket.id, actorId: user.id, action: "case_register_failed", metadata: { error: msg.slice(0, 300) } } }).catch(() => {});
+      }
+    }
+
     refresh();
-    return { ok: true, id: ticket.id };
+    return { ok: true, id: ticket.id, caseCode, warning };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "حدث خطأ" };
   }

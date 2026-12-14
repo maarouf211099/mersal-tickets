@@ -10,6 +10,7 @@ import { slaLabel, SOURCE_LABELS, TYPE_LABELS, type TicketType } from "@/lib/wor
 import { cn } from "@/lib/utils";
 import { FileInput } from "@/components/ui/file-input";
 import { toast } from "@/components/ui/toast";
+import { CaseRegisterFields, type CaseRegProps } from "./case-register";
 
 const TYPES: { key: TicketType; icon: string; on: string; check: string; hint: string }[] = [
   { key: "emergency", icon: "🚨", on: "border-red-400 bg-red-50 shadow-red-500/10", check: "bg-red-500", hint: "حالة حرجة تحتاج تدخلًا فوريًا" },
@@ -17,8 +18,9 @@ const TYPES: { key: TicketType; icon: string; on: string; check: string; hint: s
   { key: "follow_up", icon: "📋", on: "border-brand-400 bg-brand-50 shadow-brand-500/10", check: "bg-brand-500", hint: "متابعة حالة مسجَّلة من قبل" },
 ];
 
-export function NewTicketForm({ targets, defaultSource, sla, casesOn = false }: {
+export function NewTicketForm({ targets, defaultSource, sla, casesOn = false, caseReg = null }: {
   casesOn?: boolean;
+  caseReg?: CaseRegProps | null;
   targets: { id: string; name: string; color: string }[];
   defaultSource: string;
   sla: Record<TicketType, number>;
@@ -28,6 +30,7 @@ export function NewTicketForm({ targets, defaultSource, sla, casesOn = false }: 
   const [teamId, setTeamId] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const [hasCode, setHasCode] = useState(false);
   const team = targets.find((t) => t.id === teamId);
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -36,13 +39,18 @@ export function NewTicketForm({ targets, defaultSource, sla, casesOn = false }: 
     setError(null);
     start(async () => {
       const r = await createTicket(form);
-      if (r.ok) { toast("تم إنشاء التذكرة"); router.push(`/tickets/${r.id}`); }
+      if (r.ok) {
+        toast(r.caseCode && !r.warning ? `تم إنشاء التذكرة — واتسجلت في سيستم الحالات بكود ${r.caseCode}` : "تم إنشاء التذكرة");
+        if (r.warning) toast(r.warning, "error");
+        router.push(`/tickets/${r.id}`);
+      }
       else { setError(r.error); toast(r.error, "error"); }
     });
   }
 
   return (
-    <form onSubmit={onSubmit} className="stagger space-y-5">
+    <form onSubmit={onSubmit} className="stagger space-y-5"
+      onInput={(e) => { const t = e.target as HTMLInputElement; if (t.name === "caseCode") setHasCode(!!t.value.trim()); }}>
       <Step n={1} title="نوع الحالة" done={!!type}>
         <input type="hidden" name="type" value={type} />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -100,7 +108,13 @@ export function NewTicketForm({ targets, defaultSource, sla, casesOn = false }: 
         <DetailsFields casesOn={casesOn} />
       </Step>
 
-      <Step n={4} title="المرفقات" optional>
+      {caseReg && !hasCode && type && (
+        <Step n={4} title="التسجيل في سيستم الحالات" optional>
+          <CaseRegisterFields {...caseReg} defaultOn={type !== "follow_up"} />
+        </Step>
+      )}
+
+      <Step n={caseReg && !hasCode && type ? 5 : 4} title="المرفقات" optional>
         <Label htmlFor="files">صور، PDF، Word، Excel — حتى 5 ملفات، بحد أقصى 10 ميجابايت للملف</Label>
         <FileInput id="files" />
       </Step>
