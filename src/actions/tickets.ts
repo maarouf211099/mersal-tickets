@@ -20,6 +20,7 @@ import {
 import { applySlaClass, syncStageSlaSoon } from "@/lib/stage-sla";
 import { applyMersalDecision, applyPreliminaryApproval, validateDecision } from "@/lib/mersal-decision";
 import { syncCaseMedical } from "@/lib/case-sync";
+import { caseDecisionSyncEnabled } from "@/lib/cases";
 
 type Result = { ok: true; warning?: string } | { ok: false; error: string };
 
@@ -285,7 +286,13 @@ export async function addComment(ticketId: string, kind: "update" | "note", body
       data: { ticketId, authorId: user.id, kind, body: clean, mentions: mentioned.map((m) => m.username) },
     });
     // 🩺 «تحديث» من طبيب المتابعة ← الجزء الطبي في ملف الحالة في سيستم الحالات
-    const medical = kind === "update" && user.teamCodes.includes(TEAM.FOLLOWUP_DOCTOR) && !!ticket.caseCode?.trim()
+    // اللي كاتبه في فريق طبيب المتابعة أو المدير، أو التذكرة عند طبيب المتابعة دلوقتي
+    const followup = user.teamCodes.includes(TEAM.FOLLOWUP_DOCTOR) || isManager(user) ||
+      ticket.teams.some((t) => t.access === "holder" && t.team.code === TEAM.FOLLOWUP_DOCTOR);
+    const noCode = kind === "update" && followup && !ticket.caseCode?.trim() && caseDecisionSyncEnabled();
+    const medical = noCode
+      ? { warning: "التحديث اتسجل على التذكرة بس — التذكرة مفيهاش كود حالة علشان يتسجل في الجزء الطبي في سيستم الحالات" }
+      : kind === "update" && followup && !!ticket.caseCode?.trim()
       ? await syncCaseMedical({
         ticketId, ticketNumber: ticket.ticketNumber, caseCode: ticket.caseCode, commentId: created.id, at: created.createdAt,
         body: clean, by: user.name, actorId: user.id,

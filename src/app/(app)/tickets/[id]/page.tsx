@@ -399,7 +399,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
           {perms.canComment && (
             <div className="no-print mt-4">
               <CommentBox ticketId={ticket.id} people={people.map((p) => ({ username: p.username, fullName: p.fullName }))}
-                medicalCode={caseDecisionSyncEnabled() && user.teamCodes.includes(TEAM.FOLLOWUP_DOCTOR) && ticket.caseCode?.trim() ? ticket.caseCode.trim() : null} />
+                medicalCode={caseDecisionSyncEnabled() && (user.teamCodes.includes(TEAM.FOLLOWUP_DOCTOR) || isManager(user) || holders.some((h) => h.team.code === TEAM.FOLLOWUP_DOCTOR)) && ticket.caseCode?.trim() ? ticket.caseCode.trim() : null} />
             </div>
           )}
         </div>
