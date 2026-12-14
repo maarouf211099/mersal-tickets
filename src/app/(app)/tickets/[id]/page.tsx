@@ -492,7 +492,8 @@ const AMB_TONE: Record<string, string> = {
   "pending-close": "bg-violet-100 text-violet-800", completed: "bg-emerald-100 text-emerald-800", cancelled: "bg-slate-200 text-slate-600",
 };
 
-const HIDDEN_EVENTS = new Set(["comment_edited", "comment_deleted"]);
+// case_medical_synced: نجاح تسجيل تحديث طبيب المتابعة في سيستم الحالات — مش بيظهر في التذكرة (بطلب المدير)، والفشل بس اللي بيظهر. لسه في السجل العام
+const HIDDEN_EVENTS = new Set(["comment_edited", "comment_deleted", "case_medical_synced"]);
 
 const EVENT_DOT: Record<string, string> = {
   ambulance_sent: "bg-red-600",
