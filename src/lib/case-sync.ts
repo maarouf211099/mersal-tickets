@@ -3,7 +3,7 @@ import { prisma } from "./prisma";
 import { caseDecisionSyncEnabled, pushCaseDecision } from "./cases";
 import { normalizeDigits } from "./workflow";
 import {
-  PRELIM_HEAD, SYNC_RETRY_DAYS, finalCaseText, isUnreachable, retryDelayMinutes, unsyncedDecisions,
+  medicalCaseText, PRELIM_HEAD, SYNC_RETRY_DAYS, finalCaseText, isUnreachable, retryDelayMinutes, unsyncedDecisions,
 } from "./case-sync-text";
 
 // قرار نهائي اتاخد هنا (زرار التذكرة) ← «قرار» في ملف الحالة في سيستم الحالات. الموافقة المبدئية مابتتسجلش هناك (بطلب المدير).
@@ -27,7 +27,7 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e ?? "�
 const isPermanent = (e: unknown) => (e as { permanent?: boolean } | null)?.permanent === true;
 
 async function enqueue(d: {
-  ticketId: string; eventId: string | null; ticketNumber: string; code: string; text: string;
+  kind?: string; ticketId: string; eventId: string | null; ticketNumber: string; code: string; text: string;
   committee: string | null; by: string; decidedAt: Date | null; attempts: number; lastError?: string | null; nextAt: Date;
   gaveUpAt?: Date;
 }): Promise<boolean> {
@@ -84,11 +84,11 @@ export async function syncCaseDecision(i: CaseSyncInput): Promise<{ warning?: st
 }
 
 // بطّل يتعاد: سطر في سجل التذكرة (يبان للموظفين) + اللوج
-async function giveUp(it: { id: string; ticketId: string; code: string; eventId: string | null }, why: string) {
+async function giveUp(it: { id: string; ticketId: string; code: string; eventId: string | null; kind?: string }, why: string) {
   await prisma.caseDecisionSync.update({ where: { id: it.id }, data: { gaveUpAt: new Date(), lastError: why.slice(0, 1000) } });
   await prisma.ticketEvent.create({
     data: {
-      ticketId: it.ticketId, actorId: null, action: "case_decision_sync_failed",
+      ticketId: it.ticketId, actorId: null, action: it.kind === "medical" ? "case_medical_sync_failed" : "case_decision_sync_failed",
       metadata: { code: it.code, error: why, final: true, ...(it.eventId && { eventId: it.eventId }) },
     },
   });
@@ -106,7 +106,7 @@ export async function caseDecisionSyncTick(): Promise<void> {
     // عدّى عليه 7 أيام ولسه ماتسجلش → بطّل
     const expired = await prisma.caseDecisionSync.findMany({
       where: { doneAt: null, gaveUpAt: null, createdAt: { lt: cutoff } },
-      select: { id: true, ticketId: true, code: true, eventId: true, lastError: true },
+      select: { id: true, ticketId: true, code: true, eventId: true, lastError: true, kind: true },
       take: 20,
     });
     for (const it of expired) {
@@ -132,12 +132,12 @@ export async function caseDecisionSyncTick(): Promise<void> {
       const attempts = it.attempts + 1;
       try {
         const r = await pushCaseDecision(it.code, it.text, {
-          ticketNumber: it.ticketNumber, by: it.by ?? "", committee: it.committee ?? "", at: it.decidedAt,
+          ticketNumber: it.ticketNumber, by: it.by ?? "", committee: it.committee ?? "", at: it.decidedAt, kind: it.kind,
         });
         await prisma.caseDecisionSync.update({ where: { id: it.id }, data: { doneAt: new Date(), attempts, lastError: null } });
         await prisma.ticketEvent.create({
           data: {
-            ticketId: it.ticketId, actorId: null, action: "case_decision_synced",
+            ticketId: it.ticketId, actorId: null, action: it.kind === "medical" ? "case_medical_synced" : "case_decision_synced",
             metadata: { code: it.code, retry: attempts, ...(it.eventId && { eventId: it.eventId }), ...(r.duplicate && { duplicate: true }) },
           },
         });
@@ -202,4 +202,43 @@ export async function backfillCaseDecisions(before?: Date, days = 30): Promise<n
     })) added++;
   }
   return added;
+}
+
+// 🩺 تحديث طبيب المتابعة على التذكرة ← تعليق في «طبي» ملف الحالة في سيستم الحالات (بطلب المدير).
+// نفس الطابور (kind=medical) — اللي يفشل بيتعاد لوحده. eventId = رقم التعليق (مايتبعتش مرتين)
+export async function syncCaseMedical(i: {
+  ticketId: string; ticketNumber: string; caseCode: string | null; commentId: string; at: Date; body: string; by: string; actorId: string;
+}): Promise<{ warning?: string }> {
+  if (!caseDecisionSyncEnabled()) return {};
+  const code = normalizeDigits(i.caseCode ?? "").trim();
+  if (!code) return {};
+  const text = medicalCaseText(i.body, i.ticketNumber, i.by);
+  try {
+    const r = await pushCaseDecision(code, text, { ticketNumber: i.ticketNumber, by: i.by, at: i.at, kind: "medical" });
+    await prisma.ticketEvent.create({
+      data: { ticketId: i.ticketId, actorId: i.actorId, action: "case_medical_synced", metadata: { code, commentId: i.commentId, ...(r.duplicate && { duplicate: true }) } },
+    });
+    return {};
+  } catch (e) {
+    const why = errText(e);
+    const permanent = isPermanent(e);
+    let queued = false;
+    try {
+      await enqueue({
+        kind: "medical", ticketId: i.ticketId, eventId: `cm:${i.commentId}`, ticketNumber: i.ticketNumber, code, text, committee: null,
+        by: i.by, decidedAt: i.at, attempts: 1, lastError: why, nextAt: new Date(Date.now() + retryDelayMinutes(1) * 60_000),
+        ...(permanent && { gaveUpAt: new Date() }),
+      });
+      queued = !permanent;
+    } catch (qe) {
+      console.error("[mersal-tickets] case medical enqueue failed:", qe);
+    }
+    await prisma.ticketEvent.create({
+      data: {
+        ticketId: i.ticketId, actorId: i.actorId, action: "case_medical_sync_failed",
+        metadata: { code, error: why, commentId: i.commentId, ...(queued && { queued: true }), ...(permanent && { final: true }) },
+      },
+    });
+    return { warning: `التحديث اتسجل على التذكرة، لكن ماتسجلش في الجزء الطبي في سيستم الحالات${permanent ? "" : " لسه"}: ${why}${queued ? " — هيتعاد لوحده" : ""}` };
+  }
 }

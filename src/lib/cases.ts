@@ -176,14 +176,15 @@ export class CaseDecisionRejected extends Error {
 
 // meta.at = وقت القرار الأصلي — سيستم الحالات بيسجّل التعليق بيه (اللي بيوصل متأخر مايبانش كأنه «آخر قرار»)
 export async function pushCaseDecision(
-  code: string, text: string, meta: { ticketNumber?: string; by?: string; committee?: string; at?: Date | null } = {},
+  code: string, text: string, meta: { ticketNumber?: string; by?: string; committee?: string; at?: Date | null; kind?: string } = {},
 ): Promise<{ duplicate?: boolean }> {
+  const medical = meta.kind === "medical";
   if (!caseDecisionSyncEnabled()) throw new Error("ربط سيستم الحالات غير مفعّل على السيرفر (CASES_URL + CASES_WEBHOOK_SECRET)");
   const secret = process.env.CASES_WEBHOOK_SECRET?.trim() ?? "";
   const key = process.env.CASES_API_KEY?.trim() ?? "";
   if (secret) {
     const { status, j } = await casesPost("/api/integrations/ticket-decision", { "x-integration-secret": secret }, {
-      code, text, ticketNumber: meta.ticketNumber ?? "", by: meta.by ?? "", committee: meta.committee ?? "",
+      code, text, ticketNumber: meta.ticketNumber ?? "", by: meta.by ?? "", committee: meta.committee ?? "", ...(medical && { type: "medical" }),
       ...(meta.at && { at: meta.at.toISOString() }),
     });
     if (status !== 404 || !key) {
@@ -197,7 +198,7 @@ export async function pushCaseDecision(
     // 404 = سيستم الحالات لسه نسخة قديمة → بالمفتاح زي الأول
   }
   const oldCases = !!secret;   // وصلنا هنا بعد 404 على اللينك الجديد
-  const { status, j } = await casesPost(`/api/cases/${encodeURIComponent(code)}/comments`, { "x-api-key": key }, { type: "qarar", text });
+  const { status, j } = await casesPost(`/api/cases/${encodeURIComponent(code)}/comments`, { "x-api-key": key }, { type: medical ? "medical" : "qarar", text });
   if (status === 403 && oldCases) {
     throw new Error("سيستم الحالات لسه نسخة قديمة (مافيهاش تسجيل القرارات بالسر المشترك) والمفتاح مارضيش يكتب — هيتعاد لوحده بعد ما سيستم الحالات يتحدّث");
   }

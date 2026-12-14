@@ -19,6 +19,7 @@ import {
 } from "@/lib/workflow";
 import { applySlaClass, syncStageSlaSoon } from "@/lib/stage-sla";
 import { applyMersalDecision, applyPreliminaryApproval, validateDecision } from "@/lib/mersal-decision";
+import { syncCaseMedical } from "@/lib/case-sync";
 
 type Result = { ok: true; warning?: string } | { ok: false; error: string };
 
@@ -280,9 +281,16 @@ export async function addComment(ticketId: string, kind: "update" | "note", body
 
     const { usernames, mentioned } = await resolveMentions(clean, ticket);
 
-    await prisma.ticketComment.create({
+    const created = await prisma.ticketComment.create({
       data: { ticketId, authorId: user.id, kind, body: clean, mentions: mentioned.map((m) => m.username) },
     });
+    // 🩺 «تحديث» من طبيب المتابعة ← الجزء الطبي في ملف الحالة في سيستم الحالات
+    const medical = kind === "update" && user.teamCodes.includes(TEAM.FOLLOWUP_DOCTOR) && !!ticket.caseCode?.trim()
+      ? await syncCaseMedical({
+        ticketId, ticketNumber: ticket.ticketNumber, caseCode: ticket.caseCode, commentId: created.id, at: created.createdAt,
+        body: clean, by: user.name, actorId: user.id,
+      })
+      : {};
 
     const label = kind === "note" ? "ملاحظة" : "تحديث";
     await notify({
@@ -301,9 +309,11 @@ export async function addComment(ticketId: string, kind: "update" | "note", body
 
     const skipped = usernames.length - mentioned.length;
     refresh(ticketId);
-    return skipped > 0
-      ? { ok: true, warning: `${skipped} من المشار إليهم غير موجودين أو لا يملكون صلاحية الاطلاع على التذكرة — لم يُرسَل إليهم إشعار` }
-      : { ok: true };
+    const warns = [
+      ...(skipped > 0 ? [`${skipped} من المشار إليهم غير موجودين أو لا يملكون صلاحية الاطلاع على التذكرة — لم يُرسَل إليهم إشعار`] : []),
+      ...(medical.warning ? [medical.warning] : []),
+    ];
+    return warns.length ? { ok: true, warning: warns.join(" · ") } : { ok: true };
   });
 }
 

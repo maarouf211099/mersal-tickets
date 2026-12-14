@@ -311,6 +311,8 @@ model TicketEvent {
 // decidedAt = وقت القرار الأصلي (بيتبعت معاه، فاللي يوصل متأخر يتسجل في مكانه الصح). gaveUpAt = بطّل يتعاد (7 أيام أو رفض نهائي)
 model CaseDecisionSync {
   id           String    @id @default(cuid())
+  // decision = «قرار» في ملف الحالة · medical = تحديث طبيب المتابعة في «طبي»
+  kind         String    @default("decision")
   ticketId     String
   ticket       Ticket    @relation(fields: [ticketId], references: [id], onDelete: Cascade)
   eventId      String?   @unique

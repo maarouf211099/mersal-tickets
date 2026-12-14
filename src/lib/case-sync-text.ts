@@ -99,3 +99,8 @@ export function unsyncedDecisions<T extends EventLite>(events: T[], windowMs = 5
   }
   return out.sort((a, b) => time(a.createdAt) - time(b.createdAt));
 }
+
+// نص تحديث طبيب المتابعة في «طبي» ملف الحالة
+export function medicalCaseText(body: string, ticketNumber: string, by: string): string {
+  return `🩺 تحديث طبيب المتابعة — من نظام التذاكر (${ticketNumber})${by ? ` — ${by}` : ""}\n${body.trim()}`.slice(0, 7900);
+}

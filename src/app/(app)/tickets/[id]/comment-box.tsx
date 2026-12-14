@@ -9,7 +9,7 @@ import { toast } from "@/components/ui/toast";
 
 type Person = { username: string; fullName: string };
 
-export function CommentBox({ ticketId, people }: { ticketId: string; people: Person[] }) {
+export function CommentBox({ ticketId, people, medicalCode }: { ticketId: string; people: Person[]; medicalCode?: string | null }) {
   const router = useRouter();
   const ref = useRef<HTMLTextAreaElement>(null);
   const [body, setBody] = useState("");
@@ -84,6 +84,9 @@ export function CommentBox({ ticketId, people }: { ticketId: string; people: Per
           </ul>
         )}
       </div>
+      {medicalCode && kind === "update" && (
+        <p className="mt-1.5 text-xs text-emerald-700">🩺 التحديث هيتسجل كمان في <b>الجزء الطبي</b> لملف الحالة <span className="font-mono" dir="ltr">{medicalCode}</span> في سيستم الحالات</p>
+      )}
       {msg?.error && <div className="mt-2 rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">{msg.error}</div>}
       {msg?.warning && <div className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">{msg.warning}</div>}
       <div className="mt-2 flex justify-end">

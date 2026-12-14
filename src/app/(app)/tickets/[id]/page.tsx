@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { casesEnabled } from "@/lib/cases";
+import { caseDecisionSyncEnabled, casesEnabled } from "@/lib/cases";
 import { syncStageSla } from "@/lib/stage-sla";
 import { StageSlaCard } from "@/components/tickets/stage-sla-card";
 import { isSlaClass } from "@/lib/workflow";
@@ -398,7 +398,8 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
           </ol>
           {perms.canComment && (
             <div className="no-print mt-4">
-              <CommentBox ticketId={ticket.id} people={people.map((p) => ({ username: p.username, fullName: p.fullName }))} />
+              <CommentBox ticketId={ticket.id} people={people.map((p) => ({ username: p.username, fullName: p.fullName }))}
+                medicalCode={caseDecisionSyncEnabled() && user.teamCodes.includes(TEAM.FOLLOWUP_DOCTOR) && ticket.caseCode?.trim() ? ticket.caseCode.trim() : null} />
             </div>
           )}
         </div>
