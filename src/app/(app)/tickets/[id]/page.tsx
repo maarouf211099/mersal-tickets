@@ -3,7 +3,7 @@ import { caseDecisionSyncEnabled, caseRegisterEnabled, casesEnabled, fetchNewCas
 import { RegisterCaseCard } from "./register-case";
 import { syncStageSla } from "@/lib/stage-sla";
 import { StageSlaCard } from "@/components/tickets/stage-sla-card";
-import { isSlaClass } from "@/lib/workflow";
+import { hasCaseCode, isSlaClass } from "@/lib/workflow";
 import { CaseHistoryCard } from "@/components/tickets/case-history";
 import { prisma } from "@/lib/prisma";
 import { getTicketForView } from "@/actions/tickets";
@@ -151,9 +151,9 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
                   {ticket.ticketNumber}<CopyButton text={ticket.ticketNumber} label="رقم التذكرة" />
                 </div>
                 <h1 className="text-2xl font-bold text-slate-900">{ticket.beneficiaryName}</h1>
-                {ticket.caseCode && (
+                {hasCaseCode(ticket.caseCode) && (
                   <div className="mt-0.5 inline-flex items-center gap-1 rounded-lg bg-ink-800/[0.06] px-2 py-0.5 text-sm font-semibold text-ink-800">
-                    كود الحالة: <span className="font-mono" dir="ltr">{ticket.caseCode}</span><CopyButton text={ticket.caseCode} label="كود الحالة" />
+                    كود الحالة: <span className="font-mono" dir="ltr">{ticket.caseCode}</span><CopyButton text={ticket.caseCode ?? ""} label="كود الحالة" />
                   </div>
                 )}
                 <div className="mt-2 flex flex-wrap gap-1.5">
@@ -194,7 +194,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
           <div className="grid grid-cols-2 gap-3 text-sm md:grid-cols-3">
             <Info label="الهاتف الأول" mono><Phone n={ticket.phone1} /></Info>
             {ticket.phone2 && <Info label="الهاتف الثاني" mono><Phone n={ticket.phone2} /></Info>}
-            {!ticket.caseCode?.trim() && <Info label="كود الحالة"><span className="text-amber-700">لم يُسجَّل</span></Info>}
+            {!hasCaseCode(ticket.caseCode) && <Info label="كود الحالة"><span className="text-amber-700">لم يُسجَّل{ticket.caseCode?.trim() ? ` («${ticket.caseCode.trim()}»)` : ""}</span></Info>}
             {ticket.age != null && <Info label="السن">{ticket.age}</Info>}
             {ticket.gender && <Info label="النوع">{ticket.gender}</Info>}
             {ticket.location && <Info label="مكان الحالة">{ticket.location}</Info>}
@@ -264,9 +264,14 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
             stages={stageRows.map((s) => ({ id: s.id, stage: s.stage, startedAt: s.startedAt.toISOString(), dueAt: s.dueAt.toISOString(), endedAt: s.endedAt?.toISOString() ?? null }))} />
         )}
 
-        {!ticket.caseCode?.trim() && !don && !dreq && perms.canComment && caseRegisterEnabled() && (
-          <RegisterCaseCard ticketId={ticket.id} ticketNumber={ticket.ticketNumber} lookups={await fetchNewCaseLookups().catch(() => null)} />
-        )}
+        {!hasCaseCode(ticket.caseCode) && !don && !dreq && perms.canComment && (caseRegisterEnabled() ? (
+          <RegisterCaseCard ticketId={ticket.id} ticketNumber={ticket.ticketNumber} oldValue={ticket.caseCode?.trim() || null}
+            lookups={await fetchNewCaseLookups().catch(() => null)} />
+        ) : isManager(user) && (
+          <div className="card border-amber-200 bg-amber-50/60 p-4 text-sm text-amber-800">
+            🗂️ تسجيل الحالة في سيستم الحالات من هنا مش متاح: ربط سيستم الحالات مش متظبط على السيرفر (CASES_URL + CASES_WEBHOOK_SECRET في .env).
+          </div>
+        ))}
 
         {casesEnabled() && ticket.caseCode?.trim() && <CaseHistoryCard ticketId={ticket.id} caseCode={ticket.caseCode.trim()} />}
 

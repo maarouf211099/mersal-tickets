@@ -12,7 +12,7 @@ import { nextTicketNumber } from "@/lib/ticket-number";
 import { notify, teamMemberIds } from "@/lib/notify";
 import { pickFiles, removeStoredFile, saveFile, validateFiles } from "@/lib/storage";
 import {
-  EGYPTIAN, TEAM, TRIAGE_LABELS, identityError, normalizeDigits, parseMentions,
+  EGYPTIAN, TEAM, TRIAGE_LABELS, hasCaseCode, identityError, normalizeDigits, parseMentions,
   GENDERS, OUTBOUND_EMERGENCY_SLA_MINUTES, researchOutcome, slaDeadlineAfterReceive, slaDeadlineAfterTransfer,
   slaDeadlineFor, transferTargets, transferTargetsForTicket, triageHolders,
   RESEARCH_REQUEST_TYPES, isSlaClass, type MersalDecision,
@@ -137,7 +137,7 @@ const createMeta = z.object({
 
 // 🗂️ «سجّل الحالة في سيستم الحالات» — التذكرة من غير كود: المحافظة والمدينة والديانة إجباري، والمنطقة والخدمة (طوارئ) اختياري
 function readCaseReg(form: FormData, caseCode: string | null) {
-  if (String(form.get("caseReg") ?? "") !== "1" || caseCode || !caseRegisterEnabled()) return { reg: null } as const;
+  if (String(form.get("caseReg") ?? "") !== "1" || hasCaseCode(caseCode) || !caseRegisterEnabled()) return { reg: null } as const;
   const s = (k: string) => normalizeDigits(String(form.get(k) ?? "")).replace(/\s+/g, " ").trim().slice(0, 120);
   const reg = { governorate: s("caseGov"), city: s("caseCity"), region: s("caseRegion") || null, religion: s("caseReligion"), service: s("caseService") || null };
   const miss = [["governorate", "المحافظة"], ["city", "المدينة"], ["religion", "الديانة"]].filter(([k]) => !reg[k as "city"]).map(([, l]) => l);
@@ -148,7 +148,7 @@ function readCaseReg(form: FormData, caseCode: string | null) {
 // بيسجّل حالة التذكرة في سيستم الحالات ويحفظ الكود عليها — من فورم التذكرة الجديدة أو بعدين من صفحة التذكرة («برقم التذكرة»)
 type CaseRegFields = { governorate: string; city: string; region: string | null; religion: string; service: string | null };
 async function registerTicketCaseNow(
-  t: { id: string; ticketNumber: string; beneficiaryName: string; phone1: string; phone2: string | null; age: number | null; gender: string | null;
+  t: { id: string; ticketNumber: string; caseCode: string | null; beneficiaryName: string; phone1: string; phone2: string | null; age: number | null; gender: string | null;
        nationality: string; nationalId: string | null; description: string | null; location: string | null },
   reg: CaseRegFields, user: SessionUser,
 ): Promise<{ caseCode?: string; warning?: string; error?: string }> {
@@ -157,7 +157,8 @@ async function registerTicketCaseNow(
       ticketNumber: t.ticketNumber, by: user.name, name: t.beneficiaryName, mobile: t.phone1, phone: t.phone2, age: t.age,
       gender: t.gender, nationality: t.nationality, nationalId: t.nationalId, description: t.description, address: t.location, ...reg,
     });
-    await prisma.ticket.updateMany({ where: { id: t.id, OR: [{ caseCode: null }, { caseCode: "" }] }, data: { caseCode: r.code } });
+    // نفس القيمة اللي كانت (فاضية أو نص من غير رقم) — لو حد كتب كود في نفس اللحظة مايتكتبش عليه
+    await prisma.ticket.updateMany({ where: { id: t.id, caseCode: t.caseCode }, data: { caseCode: r.code } });
     await prisma.ticketEvent.create({ data: { ticketId: t.id, actorId: user.id, action: "case_registered",
       metadata: { code: r.code, existing: r.existing, why: r.why ?? null, service: reg.service } } });
     return { caseCode: r.code, warning: r.existing ? `الحالة موجودة قبل كده في سيستم الحالات بكود ${r.code}${r.why === "nationalId" ? " (نفس الرقم القومي)" : ""} — اتربطت بالتذكرة` : undefined };
@@ -175,7 +176,7 @@ export async function registerTicketCase(ticketId: string, form: FormData): Prom
     const { ticket, perms } = await loadWithPerms(user, ticketId);
     if (!perms.canComment) return { ok: false, error: "غير مصرح" };
     if (!caseRegisterEnabled()) return { ok: false, error: "ربط سيستم الحالات غير مفعّل على السيرفر" };
-    if (ticket.caseCode?.trim()) return { ok: false, error: `التذكرة ليها كود حالة بالفعل (${ticket.caseCode})` };
+    if (hasCaseCode(ticket.caseCode)) return { ok: false, error: `التذكرة ليها كود حالة بالفعل (${ticket.caseCode})` };
     if (ticket.type === "donation" || ticket.type === "device_request") return { ok: false, error: "النوع ده مش بيتسجل حالة" };
     form.set("caseReg", "1");
     const caseReg = readCaseReg(form, null);

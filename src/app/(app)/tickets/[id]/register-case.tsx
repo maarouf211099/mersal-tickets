@@ -7,7 +7,7 @@ import { toast } from "@/components/ui/toast";
 import { CaseRegisterFields, type CaseRegProps } from "../new/case-register";
 
 // 🗂️ التذكرة اتسجلت الأول من غير كود — الموظف بيسجّل الحالة في سيستم الحالات بعدين من هنا (برقم التذكرة) والكود بيرجع يتحفظ عليها
-export function RegisterCaseCard({ ticketId, ticketNumber, lookups }: CaseRegProps & { ticketId: string; ticketNumber: string }) {
+export function RegisterCaseCard({ ticketId, ticketNumber, lookups, oldValue = null }: CaseRegProps & { ticketId: string; ticketNumber: string; oldValue?: string | null }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,6 +34,7 @@ export function RegisterCaseCard({ ticketId, ticketNumber, lookups }: CaseRegPro
           <p className="text-sm text-slate-500">
             سجّلها في سيستم الحالات برقم التذكرة <span className="font-mono" dir="ltr">{ticketNumber}</span> — الكود بيرجع يتحفظ هنا لوحده.
           </p>
+          {oldValue && <p className="text-xs text-amber-700">المكتوب في خانة الكود دلوقتي «{oldValue}» — مش كود حالة، وهيتبدّل بالكود الجديد.</p>}
         </div>
         {!open && <Button type="button" onClick={() => setOpen(true)}>سجّل الحالة وهات الكود</Button>}
       </div>

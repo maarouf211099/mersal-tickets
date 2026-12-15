@@ -480,3 +480,8 @@ export function planStages(t: {
   }
   return plan;
 }
+
+// كود حالة حقيقي = فيه رقم. التذاكر القديمة فيها نصوص زي «لا يوجد» / «جديد» / «-» في خانة الكود — دي بتتعامل كأنها من غير كود
+export function hasCaseCode(c?: string | null): boolean {
+  return /[0-9٠-٩]/.test(c ?? "");
+}
