@@ -6,18 +6,19 @@ export type CaseRegProps = { lookups: { governorates: string[]; religions: strin
 
 // 🗂️ تسجيل الحالة في سيستم الحالات مع التذكرة (لو مفيش كود) — الاسم والتليفون والسن والنوع والجنسية والرقم القومي والتفاصيل
 // بتتاخد من «بيانات المستفيد»، والكود اللي بيطلع بيتحفظ على التذكرة. الخدمة: من خدمات الطوارئ أو فاضية.
-export function CaseRegisterFields({ lookups, defaultOn }: CaseRegProps & { defaultOn: boolean }) {
-  const [on, setOn] = useState(defaultOn);
+export function CaseRegisterFields({ lookups, defaultOn, toggle = true }: CaseRegProps & { defaultOn: boolean; toggle?: boolean }) {
+  const [onState, setOn] = useState(defaultOn);
+  const on = toggle ? onState : true;
   const L = lookups;
   return (
     <div className="space-y-4">
-      <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-violet-200 bg-violet-50/50 p-3">
+      {toggle && <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-violet-200 bg-violet-50/50 p-3">
         <input type="checkbox" name="caseReg" value="1" checked={on} onChange={(e) => setOn(e.target.checked)} className="mt-1 h-4 w-4 accent-violet-600" />
         <span>
           <span className="font-semibold text-slate-900">🗂️ سجّل الحالة في سيستم الحالات وهاتلها كود</span>
           <span className="block text-xs text-slate-500">الاسم والتليفونات والسن والنوع والجنسية والرقم القومي والتفاصيل بتتاخد من «بيانات المستفيد» — والكود بيتحفظ على التذكرة لوحده.</span>
         </span>
-      </label>
+      </label>}
       {on && (
         <div className="animate-expand grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>

@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
-import { caseDecisionSyncEnabled, casesEnabled } from "@/lib/cases";
+import { caseDecisionSyncEnabled, caseRegisterEnabled, casesEnabled, fetchNewCaseLookups } from "@/lib/cases";
+import { RegisterCaseCard } from "./register-case";
 import { syncStageSla } from "@/lib/stage-sla";
 import { StageSlaCard } from "@/components/tickets/stage-sla-card";
 import { isSlaClass } from "@/lib/workflow";
@@ -261,6 +262,10 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
           <StageSlaCard ticketId={ticket.id} slaClass={ticket.slaClass} now={new Date().toISOString()}
             canChange={ticket.status === "pending" && (isManager(user) || user.teamCodes.includes(TEAM.HOTLINE_DOCTOR))}
             stages={stageRows.map((s) => ({ id: s.id, stage: s.stage, startedAt: s.startedAt.toISOString(), dueAt: s.dueAt.toISOString(), endedAt: s.endedAt?.toISOString() ?? null }))} />
+        )}
+
+        {!ticket.caseCode?.trim() && !don && !dreq && perms.canComment && caseRegisterEnabled() && (
+          <RegisterCaseCard ticketId={ticket.id} ticketNumber={ticket.ticketNumber} lookups={await fetchNewCaseLookups().catch(() => null)} />
         )}
 
         {casesEnabled() && ticket.caseCode?.trim() && <CaseHistoryCard ticketId={ticket.id} caseCode={ticket.caseCode.trim()} />}

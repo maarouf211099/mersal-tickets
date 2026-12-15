@@ -145,6 +145,51 @@ function readCaseReg(form: FormData, caseCode: string | null) {
   return { reg } as const;
 }
 
+// بيسجّل حالة التذكرة في سيستم الحالات ويحفظ الكود عليها — من فورم التذكرة الجديدة أو بعدين من صفحة التذكرة («برقم التذكرة»)
+type CaseRegFields = { governorate: string; city: string; region: string | null; religion: string; service: string | null };
+async function registerTicketCaseNow(
+  t: { id: string; ticketNumber: string; beneficiaryName: string; phone1: string; phone2: string | null; age: number | null; gender: string | null;
+       nationality: string; nationalId: string | null; description: string | null; location: string | null },
+  reg: CaseRegFields, user: SessionUser,
+): Promise<{ caseCode?: string; warning?: string; error?: string }> {
+  try {
+    const r = await registerCaseFromTicket({
+      ticketNumber: t.ticketNumber, by: user.name, name: t.beneficiaryName, mobile: t.phone1, phone: t.phone2, age: t.age,
+      gender: t.gender, nationality: t.nationality, nationalId: t.nationalId, description: t.description, address: t.location, ...reg,
+    });
+    await prisma.ticket.updateMany({ where: { id: t.id, OR: [{ caseCode: null }, { caseCode: "" }] }, data: { caseCode: r.code } });
+    await prisma.ticketEvent.create({ data: { ticketId: t.id, actorId: user.id, action: "case_registered",
+      metadata: { code: r.code, existing: r.existing, why: r.why ?? null, service: reg.service } } });
+    return { caseCode: r.code, warning: r.existing ? `الحالة موجودة قبل كده في سيستم الحالات بكود ${r.code}${r.why === "nationalId" ? " (نفس الرقم القومي)" : ""} — اتربطت بالتذكرة` : undefined };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "خطأ غير معروف";
+    await prisma.ticketEvent.create({ data: { ticketId: t.id, actorId: user.id, action: "case_register_failed", metadata: { error: msg.slice(0, 300) } } }).catch(() => {});
+    return { warning: `التذكرة اتحفظت، بس الحالة ماتسجلتش في سيستم الحالات: ${msg}`, error: msg };
+  }
+}
+
+// 🗂️ تسجيل الحالة بعدين من صفحة التذكرة (التذكرة اتسجلت الأول من غير كود) — نفس بيانات التذكرة + المحافظة/المدينة/الديانة/الخدمة
+export async function registerTicketCase(ticketId: string, form: FormData): Promise<{ ok: true; caseCode: string; warning?: string } | { ok: false; error: string }> {
+  try {
+    const user = await requireUser();
+    const { ticket, perms } = await loadWithPerms(user, ticketId);
+    if (!perms.canComment) return { ok: false, error: "غير مصرح" };
+    if (!caseRegisterEnabled()) return { ok: false, error: "ربط سيستم الحالات غير مفعّل على السيرفر" };
+    if (ticket.caseCode?.trim()) return { ok: false, error: `التذكرة ليها كود حالة بالفعل (${ticket.caseCode})` };
+    if (ticket.type === "donation" || ticket.type === "device_request") return { ok: false, error: "النوع ده مش بيتسجل حالة" };
+    form.set("caseReg", "1");
+    const caseReg = readCaseReg(form, null);
+    if ("error" in caseReg) return { ok: false, error: caseReg.error! };
+    if (!caseReg.reg) return { ok: false, error: "ربط سيستم الحالات غير مفعّل على السيرفر" };
+    const r = await registerTicketCaseNow(ticket, caseReg.reg, user);
+    if (!r.caseCode) return { ok: false, error: `الحالة ماتسجلتش في سيستم الحالات: ${r.error ?? ""}` };
+    refresh(ticketId);
+    return { ok: true, caseCode: r.caseCode, warning: r.warning };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "حدث خطأ" };
+  }
+}
+
 export async function createTicket(form: FormData): Promise<{ ok: true; id: string; caseCode?: string; warning?: string } | { ok: false; error: string }> {
   try {
     const user = await requireUser();
@@ -199,26 +244,9 @@ export async function createTicket(form: FormData): Promise<{ ok: true; id: stri
     });
 
     // 🗂️ التذكرة اتحفظت — بعدين الحالة في سيستم الحالات (لو فشل التذكرة بتفضل والموظف بياخد تنبيه)
-    let caseCode: string | undefined, warning: string | undefined;
-    if (caseReg.reg) {
-      const d = details.data;
-      try {
-        const r = await registerCaseFromTicket({
-          ticketNumber, by: user.name, name: d.beneficiaryName, mobile: d.phone1, phone: d.phone2, age: d.age,
-          gender: d.gender, nationality: d.nationality, nationalId: d.nationalId, description: d.description, address: d.location,
-          ...caseReg.reg,
-        });
-        caseCode = r.code;
-        await prisma.ticket.updateMany({ where: { id: ticket.id, caseCode: null }, data: { caseCode: r.code } });
-        await prisma.ticketEvent.create({ data: { ticketId: ticket.id, actorId: user.id, action: "case_registered",
-          metadata: { code: r.code, existing: r.existing, why: r.why ?? null, service: caseReg.reg.service } } });
-        if (r.existing) warning = `الحالة موجودة قبل كده في سيستم الحالات بكود ${r.code}${r.why === "nationalId" ? " (نفس الرقم القومي)" : ""} — اتربطت بالتذكرة`;
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : "خطأ غير معروف";
-        warning = `التذكرة اتحفظت، بس الحالة ماتسجلتش في سيستم الحالات: ${msg}`;
-        await prisma.ticketEvent.create({ data: { ticketId: ticket.id, actorId: user.id, action: "case_register_failed", metadata: { error: msg.slice(0, 300) } } }).catch(() => {});
-      }
-    }
+    const { caseCode, warning } = caseReg.reg
+      ? await registerTicketCaseNow({ id: ticket.id, ticketNumber, ...details.data }, caseReg.reg, user)
+      : { caseCode: undefined, warning: undefined };
 
     refresh();
     return { ok: true, id: ticket.id, caseCode, warning };
