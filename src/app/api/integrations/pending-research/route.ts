@@ -19,7 +19,7 @@ export async function GET(req: Request) {
       take: 500,
       select: {
         addedAt: true,
-        ticket: { select: { ticketNumber: true, caseCode: true, beneficiaryName: true, type: true, researchRequestType: true, triageLevel: true, slaClass: true, stages: { where: { stage: "research", endedAt: null }, select: { dueAt: true }, take: 1 } } },
+        ticket: { select: { ticketNumber: true, caseCode: true, beneficiaryName: true, phone1: true, phone2: true, description: true, type: true, researchRequestType: true, triageLevel: true, slaClass: true, stages: { where: { stage: "research", endedAt: null }, select: { dueAt: true }, take: 1 } } },
       },
     }),
     prisma.user.findMany({ where: { isActive: true, teams: { some: { teamId: team.id } } }, select: { username: true } }),
@@ -29,6 +29,9 @@ export async function GET(req: Request) {
     return {
       code, noCode: !code,
       name: r.ticket.beneficiaryName,
+      // رقم الموبايل وتفاصيل التذكرة — تاب «الطوارئ» في الأبحاث بيعرضهم (الاستبيان بييجي من غير كود: الاسم والموبايل بس)
+      phone: [r.ticket.phone1, r.ticket.phone2].map((x) => (x ?? "").trim()).filter(Boolean).join(" / "),
+      details: (r.ticket.description ?? "").trim().slice(0, 600),
       ticketNumber: r.ticket.ticketNumber,
       type: TYPE_LABELS[r.ticket.type],
       emergency: r.ticket.type === "emergency" || r.ticket.triageLevel === "emergency",
