@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 //   decisions — تتحول لقرارات مرسال ومعاها خلاصة البحث وتوصيته (بتتسجل تحديث على التذكرة)
 //   emergency — «رجوع لطبيب المتابعة» (بطلب المدير — كانت بترجع لخط طوارئ مرسال): بالسبب اللي الباحث كتبه، يكمّل اللي ناقص ويرجّعها للأبحاث
 //               (المفتاح فضل "emergency" علشان سيستم الحالات — ومهلة الأبحاث مابتقفش وهي عند طبيب المتابعة، زي الرجوع للطوارئ زمان)
+//   hotline   — «رجوع لطبيب الخط الساخن» (بطلب المدير): نفس الرجوع بالسبب بس لفريق طبيب الخط الساخن
 //   close     — التذكرة بتتقفل بالسبب اللي الباحث كتبه (نص) — سبب الإغلاق «غلق من الأبحاث» والتفاصيل = النص
 type Payload = {
   ticketNumber?: string; action?: string; conclusions?: string; recommendation?: string; note?: string;
@@ -27,11 +28,12 @@ export async function POST(req: Request) {
   if (!p) return Response.json({ ok: false, error: "بيانات غير صالحة" }, { status: 400 });
 
   const ticketNumber = clip(p.ticketNumber, 60);
-  const action = p.action === "decisions" ? "decisions" : p.action === "emergency" ? "emergency" : p.action === "close" ? "close" : null;
+  const action = p.action === "decisions" ? "decisions" : p.action === "emergency" ? "emergency" : p.action === "hotline" ? "hotline" : p.action === "close" ? "close" : null;
   if (!ticketNumber || !action) return Response.json({ ok: false, error: "رقم التذكرة أو الإجراء ناقص" }, { status: 400 });
   const conclusions = clip(p.conclusions, 4000), recommendation = clip(p.recommendation, 4000), note = clip(p.note, 2000);
   if (action === "decisions" && !conclusions && !recommendation) return Response.json({ ok: false, error: "مفيش بحث (خلاصة أو توصية) يتبعت مع التذكرة" }, { status: 400 });
   if (action === "emergency" && note.length < 3) return Response.json({ ok: false, error: "اكتب سبب الرجوع لطبيب المتابعة" }, { status: 400 });
+  if (action === "hotline" && note.length < 3) return Response.json({ ok: false, error: "اكتب سبب الرجوع لطبيب الخط الساخن" }, { status: 400 });
   if (action === "close" && note.length < 3) return Response.json({ ok: false, error: "اكتب سبب الغلق" }, { status: 400 });
 
   const ticket = await prisma.ticket.findUnique({
@@ -84,7 +86,7 @@ export async function POST(req: Request) {
     return Response.json({ ok: true, ticketNumber: ticket.ticketNumber, closed: true, message: `التذكرة ${ticket.ticketNumber} اتقفلت` });
   }
 
-  const target = await prisma.team.findUnique({ where: { code: action === "decisions" ? TEAM.MERSAL_DECISIONS : TEAM.FOLLOWUP_DOCTOR } });
+  const target = await prisma.team.findUnique({ where: { code: action === "decisions" ? TEAM.MERSAL_DECISIONS : action === "hotline" ? TEAM.HOTLINE_DOCTOR : TEAM.FOLLOWUP_DOCTOR } });
   if (!target) return Response.json({ ok: false, error: "الفريق المطلوب مش متعرّف في نظام التذاكر" }, { status: 500 });
 
   const body = action === "decisions"
@@ -109,7 +111,7 @@ export async function POST(req: Request) {
     prisma.ticketEvent.create({
       data: {
         ticketId: ticket.id, actorId: user?.id ?? null, action: "transferred",
-        metadata: { from: [research.team.name], to: target.name, note: action === "emergency" ? note : (note || "بحث الحالة من سيستم الحالات"), source: "cases", by: byName },
+        metadata: { from: [research.team.name], to: target.name, note: action !== "decisions" ? note : (note || "بحث الحالة من سيستم الحالات"), source: "cases", by: byName },
       },
     }),
   ]);
