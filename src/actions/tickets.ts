@@ -135,18 +135,19 @@ const createMeta = z.object({
   teamId: z.string().min(1, "يُرجى اختيار الفريق الذي ستُحوَّل إليه التذكرة"),
 });
 
-// 🗂️ «سجّل الحالة في سيستم الحالات» — التذكرة من غير كود: المحافظة والمدينة والديانة إجباري، والمنطقة والخدمة (طوارئ) اختياري
+// 🗂️ «سجّل الحالة في سيستم الحالات» — التذكرة من غير كود: المحافظة والمدينة إجباري، والديانة والمنطقة والخدمة (طوارئ) اختياري
 function readCaseReg(form: FormData, caseCode: string | null) {
   if (String(form.get("caseReg") ?? "") !== "1" || hasCaseCode(caseCode) || !caseRegisterEnabled()) return { reg: null } as const;
   const s = (k: string) => normalizeDigits(String(form.get(k) ?? "")).replace(/\s+/g, " ").trim().slice(0, 120);
-  const reg = { governorate: s("caseGov"), city: s("caseCity"), region: s("caseRegion") || null, religion: s("caseReligion"), service: s("caseService") || null };
-  const miss = [["governorate", "المحافظة"], ["city", "المدينة"], ["religion", "الديانة"]].filter(([k]) => !reg[k as "city"]).map(([, l]) => l);
+  const reg = { governorate: s("caseGov"), city: s("caseCity"), region: s("caseRegion") || null, religion: s("caseReligion") || null, service: s("caseService") || null };
+  // الديانة اختيارية في الطوارئ (بطلب المدير)
+  const miss = [["governorate", "المحافظة"], ["city", "المدينة"]].filter(([k]) => !reg[k as "city"]).map(([, l]) => l);
   if (miss.length) return { error: `علشان الحالة تتسجل في سيستم الحالات لازم تكمّل: ${miss.join("، ")} — أو شيل علامة «سجّل الحالة»` } as const;
   return { reg } as const;
 }
 
 // بيسجّل حالة التذكرة في سيستم الحالات ويحفظ الكود عليها — من فورم التذكرة الجديدة أو بعدين من صفحة التذكرة («برقم التذكرة»)
-type CaseRegFields = { governorate: string; city: string; region: string | null; religion: string; service: string | null };
+type CaseRegFields = { governorate: string; city: string; region: string | null; religion: string | null; service: string | null };
 async function registerTicketCaseNow(
   t: { id: string; ticketNumber: string; caseCode: string | null; beneficiaryName: string; phone1: string; phone2: string | null; age: number | null; gender: string | null;
        nationality: string; nationalId: string | null; description: string | null; location: string | null },

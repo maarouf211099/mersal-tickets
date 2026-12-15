@@ -39,13 +39,13 @@ export function CaseRegisterFields({ lookups, defaultOn, toggle = true }: CaseRe
             <Input id="caseRegion" name="caseRegion" maxLength={120} placeholder="لو فاضية = المدينة" />
           </div>
           <div>
-            <Label htmlFor="caseReligion" required>الديانة</Label>
+            <Label htmlFor="caseReligion">الديانة</Label>
             {L?.religions.length ? (
-              <Select id="caseReligion" name="caseReligion" required defaultValue="">
-                <option value="" disabled>اختر...</option>
+              <Select id="caseReligion" name="caseReligion" defaultValue="">
+                <option value="">— من غير —</option>
                 {L.religions.map((r) => <option key={r} value={r}>{r}</option>)}
               </Select>
-            ) : <Input id="caseReligion" name="caseReligion" required />}
+            ) : <Input id="caseReligion" name="caseReligion" />}
           </div>
           <div className="md:col-span-2">
             <Label htmlFor="caseService">الخدمة (طوارئ)</Label>
@@ -54,7 +54,7 @@ export function CaseRegisterFields({ lookups, defaultOn, toggle = true }: CaseRe
               {(L?.services.length ? L.services : ["علاج طوارئ", "طوارئ حوادث"]).map((sv) => <option key={sv} value={sv}>{sv}</option>)}
             </Select>
           </div>
-          {!L && <p className="md:col-span-2 text-xs text-amber-700">قوايم سيستم الحالات ماوصلتش دلوقتي — اكتب المحافظة والديانة زي ما هي هناك بالظبط.</p>}
+          {!L && <p className="md:col-span-2 text-xs text-amber-700">قوايم سيستم الحالات ماوصلتش دلوقتي — اكتب المحافظة (والديانة لو هتكتبها) زي ما هي هناك بالظبط.</p>}
         </div>
       )}
     </div>

@@ -248,7 +248,7 @@ export async function fetchNewCaseLookups(): Promise<NewCaseLookups | null> {
 export type NewCasePayload = {
   ticketNumber: string; by: string; name: string; mobile: string; phone?: string | null; age?: number | null;
   gender?: string | null; nationality: string; nationalId?: string | null; description?: string | null; address?: string | null;
-  governorate: string; city: string; region?: string | null; religion: string; service?: string | null;
+  governorate: string; city: string; region?: string | null; religion?: string | null; service?: string | null;
 };
 export async function registerCaseFromTicket(p: NewCasePayload): Promise<{ code: string; existing: boolean; why?: string }> {
   if (!caseRegisterEnabled()) throw new Error("ربط سيستم الحالات غير مفعّل على السيرفر (CASES_URL + CASES_WEBHOOK_SECRET)");
