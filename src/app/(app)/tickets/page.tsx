@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isRestricted, isManager } from "@/lib/access";
-import { buildTicketWhere, type TicketFilters } from "@/lib/ticket-filters";
+import { buildTicketWhere, isUnreceived, type TicketFilters } from "@/lib/ticket-filters";
 import { SOURCE_LABELS, STAGE_LABELS, TYPE_LABELS, hasSla, slaState, type StageKey, type TicketType } from "@/lib/workflow";
 import { SlaBadge, StatusBadge, TeamChip, TypeBadge } from "@/components/ui/badge";
 import { SlaCountdown } from "@/components/tickets/sla-countdown";
@@ -30,7 +30,7 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
   const tabWhere = (status: string, sla?: string) => buildTicketWhere(user, { ...f, status, sla });
   // تبويب الفريق (لغير المدير): عند فريقي الآن / كل اللي مرّ على فريقي
   const teamView = isRestricted(user);
-  const [total, tickets, teams, cAll, cPending, cBreached, cClosed] = await Promise.all([
+  const [total, tickets, teams, cAll, cPending, cBreached, cClosed, cUnrecv] = await Promise.all([
     prisma.ticket.count({ where }),
     prisma.ticket.findMany({
       where,
@@ -58,6 +58,7 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
     prisma.ticket.count({ where: tabWhere("pending") }),
     prisma.ticket.count({ where: tabWhere("pending", "breached") }),
     prisma.ticket.count({ where: tabWhere("closed") }),
+    prisma.ticket.count({ where: buildTicketWhere(user, { ...f, status: "pending", sla: "", recv: "no" }) }),
   ]);
   const [cHeld, cVisible] = teamView ? await Promise.all([
     prisma.ticket.count({ where: buildTicketWhere(user, { ...f, view: "" }) }),
@@ -65,11 +66,13 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
   ]) : [0, 0];
   const myTeams = teamView ? teams.filter((t) => user.teamIds.includes(t.id)).map((t) => t.name).join(" و") : "";
   const curStatus = f.status ?? "all";
+  const recvNo = f.recv === "no";
   const TABS = [
-    { key: "all", label: "الكل", count: cAll, active: curStatus === "all" && f.sla !== "breached", href: { status: "all", sla: "" } },
-    { key: "pending", label: "قيد التنفيذ", count: cPending, active: curStatus === "pending" && f.sla !== "breached", href: { status: "pending", sla: "" } },
-    { key: "breached", label: "متأخرة", count: cBreached, active: f.sla === "breached", href: { status: "pending", sla: "breached" } },
-    { key: "closed", label: "مغلقة", count: cClosed, active: curStatus === "closed", href: { status: "closed", sla: "" } },
+    { key: "all", label: "الكل", count: cAll, active: !recvNo && curStatus === "all" && f.sla !== "breached", href: { status: "all", sla: "", recv: "" } },
+    { key: "pending", label: "قيد التنفيذ", count: cPending, active: !recvNo && curStatus === "pending" && f.sla !== "breached", href: { status: "pending", sla: "", recv: "" } },
+    { key: "unreceived", label: "🔔 لم تُستلم", count: cUnrecv, active: recvNo, href: { status: "pending", sla: "", recv: "no" } },
+    { key: "breached", label: "متأخرة", count: cBreached, active: !recvNo && f.sla === "breached", href: { status: "pending", sla: "breached", recv: "" } },
+    { key: "closed", label: "مغلقة", count: cClosed, active: !recvNo && curStatus === "closed", href: { status: "closed", sla: "", recv: "" } },
   ];
   const activeFilters = [f.q, f.type, f.source, f.teamId, f.period, f.mine].filter(Boolean).length;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -148,9 +151,10 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
         {TABS.map((t) => (
           <Link key={t.key} href={`/tickets?${qs({ ...t.href, page: "" })}`}
             className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-all duration-200 ${t.active
-              ? (t.key === "breached" ? "bg-red-600 text-white shadow-md shadow-red-600/20" : "bg-brand-600 text-white shadow-md shadow-brand-600/20")
+              ? (t.key === "breached" ? "bg-red-600 text-white shadow-md shadow-red-600/20" : t.key === "unreceived" ? "bg-amber-500 text-white shadow-md shadow-amber-500/20" : "bg-brand-600 text-white shadow-md shadow-brand-600/20")
               : "bg-white text-slate-600 ring-1 ring-slate-200 hover:-translate-y-0.5 hover:text-slate-900 hover:shadow-sm"}`}>
             {t.key === "breached" && <span className={`h-2 w-2 rounded-full ${t.active ? "bg-white" : "pulse-red bg-red-500"}`} />}
+            {t.key === "unreceived" && t.count > 0 && !t.active && <span className="h-2 w-2 rounded-full bg-amber-500" />}
             {t.label}
             <span className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${t.active ? "bg-white/20" : "bg-slate-100 text-slate-500"}`}>{t.count}</span>
           </Link>
@@ -208,7 +212,7 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
           const sla = slaState(t, now);
           return (
             <Link key={t.id} href={`/tickets/${t.id}`}
-              className={`card block border-r-4 p-4 transition active:scale-[0.99] ${TYPE_STRIPE[t.type]}`}>
+              className={`card block border-r-4 p-4 transition active:scale-[0.99] ${TYPE_STRIPE[t.type]} ${isUnreceived(t) ? "bg-amber-50/80 ring-2 ring-amber-300" : ""}`}>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   {t.caseCode && <div className="font-mono text-[15px] font-extrabold leading-tight text-ink-900" dir="ltr" style={{ textAlign: "right" }}>#{t.caseCode}</div>}
@@ -222,6 +226,7 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
               <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                 {t.teams.filter((x) => x.access === "holder").map((x) => <TeamChip key={x.teamId} name={x.team.name} color={x.team.color} />)}
                 <StatusBadge status={t.status} />
+                {isUnreceived(t) && <UnreceivedFlag />}
                 <SlaBadge state={sla} />
                 {t.slaClass && <span className="rounded-md bg-ink-800 px-1.5 py-0.5 text-[11px] font-extrabold text-white">{t.slaClass}</span>}
                 {t.stages.map((st) => (
@@ -268,7 +273,7 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
             {tickets.map((t) => {
               const sla = slaState(t, now);
               return (
-              <tr key={t.id} className="group relative cursor-pointer">
+              <tr key={t.id} className={`group relative cursor-pointer ${isUnreceived(t) ? "bg-amber-50/80 hover:bg-amber-100/70" : ""}`}>
                 {canBulk && (
                   <td className={`border-r-4 ${TYPE_STRIPE[t.type]}`}>
                     {t.status === "pending" && <input type="checkbox" data-bulk value={t.id} aria-label={`تحديد ${t.beneficiaryName}`} className="relative z-10 h-4 w-4 cursor-pointer accent-teal-700" />}
@@ -304,7 +309,10 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
                     </span>
                   ) : <span className="text-slate-300">—</span>}
                 </td>
-                <td><StatusBadge status={t.status} /></td>
+                <td>
+                  <StatusBadge status={t.status} />
+                  {isUnreceived(t) && <div className="mt-1"><UnreceivedFlag /></div>}
+                </td>
                 <td>
                   <div className="flex w-36 flex-col gap-1">
                     {t.stages.map((st) => (
@@ -396,3 +404,12 @@ type SortKey = keyof typeof SORT_FIELDS;
 const DEFAULT_DIR: Record<SortKey, "asc" | "desc"> = {
   name: "asc", type: "asc", source: "asc", status: "asc", deadline: "asc", created: "desc",
 };
+
+// 🔔 التذكرة لسه محدش استلمها — بتفضل معلّمة لحد ما حد من الفريق اللي عنده يضغط «استلام»
+function UnreceivedFlag() {
+  return (
+    <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-400 px-2 py-0.5 text-[11px] font-bold text-amber-950 shadow-sm" title="لسه محدش من الفريق استلمها">
+      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-950" />لم تُستلم
+    </span>
+  );
+}

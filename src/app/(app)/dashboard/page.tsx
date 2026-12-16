@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { isUnreceived } from "@/lib/ticket-filters";
 import type { Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
@@ -124,13 +125,16 @@ export default async function DashboardPage() {
               <thead><tr><th>التذكرة</th><th>النوع</th><th>الفريق</th><th>المهلة</th></tr></thead>
               <tbody>
                 {urgent.map((t) => (
-                  <tr key={t.id} className="group relative cursor-pointer">
+                  <tr key={t.id} className={`group relative cursor-pointer ${isUnreceived(t) ? "bg-amber-50/80 hover:bg-amber-100/70" : ""}`}>
                     <td>
                       {t.caseCode && <div className="font-mono text-[15px] font-extrabold leading-tight text-ink-900" dir="ltr" style={{ textAlign: "right" }}>#{t.caseCode}</div>}
                       <Link href={`/tickets/${t.id}`} className="font-medium text-brand-700 after:absolute after:inset-0 group-hover:underline">{t.beneficiaryName}</Link>
                       <div className="font-mono text-xs text-slate-400">{t.ticketNumber}</div>
                     </td>
-                    <td><TypeBadge type={t.type} /></td>
+                    <td>
+                      <TypeBadge type={t.type} />
+                      {isUnreceived(t) && <div className="mt-1"><span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-400 px-2 py-0.5 text-[11px] font-bold text-amber-950" title="لسه محدش من الفريق استلمها"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-950" />لم تُستلم</span></div>}
+                    </td>
                     <td className="space-x-1 space-x-reverse">{t.teams.map((x) => <TeamChip key={x.teamId} name={x.team.name} color={x.team.color} />)}</td>
                     <td>
                       <div className="flex flex-col items-start gap-1">

@@ -6,7 +6,7 @@ import { normalizeDigits } from "./workflow";
 
 export type TicketFilters = {
   status?: string; type?: string; source?: string; teamId?: string;
-  q?: string; sla?: string; mine?: string; page?: string; view?: string;
+  q?: string; sla?: string; recv?: string; mine?: string; page?: string; view?: string;
   period?: string; sort?: string; dir?: string;
 };
 
@@ -18,6 +18,10 @@ function periodStart(period: string | undefined): Date | null {
   const days = period === "today" ? 0 : period === "7d" ? 6 : 29;
   return new Date(start.getTime() - days * 86_400_000);
 }
+
+export const UNRECEIVED: Prisma.TicketWhereInput = { status: "pending", receivedAt: null, type: { not: "device_request" } };
+export const isUnreceived = (t: { status: string; receivedAt: Date | null; type: string }) =>
+  t.status === "pending" && !t.receivedAt && t.type !== "device_request";
 
 // نفس الفلاتر للقائمة وللتصدير — والـ scope دايماً بيتطبق
 export function buildTicketWhere(user: SessionUser, f: TicketFilters): Prisma.TicketWhereInput {
@@ -37,6 +41,8 @@ export function buildTicketWhere(user: SessionUser, f: TicketFilters): Prisma.Ti
   if (f.mine === "1") and.push({ assignedToId: user.id });
   const from = periodStart(f.period);
   if (from) and.push({ createdAt: { gte: from } });
+  // 🔔 لسه محدش استلمها (التذاكر المفتوحة — طلبات الأجهزة مالهاش استلام)
+  if (f.recv === "no") and.push(UNRECEIVED);
   if (f.sla === "breached") and.push({ status: "pending", slaDeadline: { lt: new Date() } });
   const q = normalizeDigits(f.q?.trim() ?? "");
   if (q) {
