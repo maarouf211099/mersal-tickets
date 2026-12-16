@@ -204,15 +204,15 @@ export async function backfillCaseDecisions(before?: Date, days = 30): Promise<n
   return added;
 }
 
-// 🩺 تحديث طبيب المتابعة على التذكرة ← تعليق في «طبي» ملف الحالة في سيستم الحالات (بطلب المدير).
+// 🩺 تحديث طبيب المتابعة / طبيب الخط الساخن على التذكرة ← تعليق في «طبي» ملف الحالة في سيستم الحالات (بطلب المدير).
 // نفس الطابور (kind=medical) — اللي يفشل بيتعاد لوحده. eventId = رقم التعليق (مايتبعتش مرتين)
 export async function syncCaseMedical(i: {
-  ticketId: string; ticketNumber: string; caseCode: string | null; commentId: string; at: Date; body: string; by: string; actorId: string;
+  ticketId: string; ticketNumber: string; caseCode: string | null; commentId: string; at: Date; body: string; by: string; actorId: string; doctor?: string;
 }): Promise<{ warning?: string }> {
   if (!caseDecisionSyncEnabled()) return {};
   const code = normalizeDigits(i.caseCode ?? "").trim();
   if (!code) return {};
-  const text = medicalCaseText(i.body, i.ticketNumber, i.by);
+  const text = medicalCaseText(i.body, i.ticketNumber, i.by, i.doctor);
   try {
     const r = await pushCaseDecision(code, text, { ticketNumber: i.ticketNumber, by: i.by, at: i.at, kind: "medical" });
     await prisma.ticketEvent.create({

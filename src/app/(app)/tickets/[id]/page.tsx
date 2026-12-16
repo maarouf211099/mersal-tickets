@@ -3,7 +3,7 @@ import { caseDecisionSyncEnabled, caseRegisterEnabled, casesEnabled, fetchNewCas
 import { RegisterCaseCard } from "./register-case";
 import { syncStageSla } from "@/lib/stage-sla";
 import { StageSlaCard } from "@/components/tickets/stage-sla-card";
-import { hasCaseCode, isSlaClass } from "@/lib/workflow";
+import { hasCaseCode, isSlaClass, medicalDoctorLabel } from "@/lib/workflow";
 import { CaseHistoryCard } from "@/components/tickets/case-history";
 import { prisma } from "@/lib/prisma";
 import { getTicketForView } from "@/actions/tickets";
@@ -409,7 +409,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
           {perms.canComment && (
             <div className="no-print mt-4">
               <CommentBox ticketId={ticket.id} people={people.map((p) => ({ username: p.username, fullName: p.fullName }))}
-                medicalCode={caseDecisionSyncEnabled() && (user.teamCodes.includes(TEAM.FOLLOWUP_DOCTOR) || isManager(user) || holders.some((h) => h.team.code === TEAM.FOLLOWUP_DOCTOR)) && ticket.caseCode?.trim() ? ticket.caseCode.trim() : null} />
+                medicalCode={caseDecisionSyncEnabled() && medicalDoctorLabel(user.teamCodes, holders.map((h) => h.team.code), isManager(user)) && ticket.caseCode?.trim() ? ticket.caseCode.trim() : null} />
             </div>
           )}
         </div>

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  medicalDoctorLabel,
   slaDeadlineFor, slaState, transferTargets, transferTargetsForTicket, triageHolders, researchOutcome,
   identityError, normalizeDigits, parseMentions, slaDeadlineAfterTransfer, slaDeadlineAfterReceive, TEAM, EGYPTIAN, type TeamLite,
 } from "./workflow.ts";
@@ -210,4 +211,12 @@ test("فريق المفوضية مابيحوّلش للأبحاث ولا للق�
   assert.ok(ids(transferTargetsForTicket(teams, ["c"], true, ["c"], "emergency", ["r"])).includes("d"));
   // خط الطوارئ لسه بيحوّل للقرارات
   assert.ok(ids(transferTargetsForTicket(teams, ["eh"], false, ["eh"], "emergency")).includes("d"));
+});
+
+test("medicalDoctorLabel: طبيب المتابعة وطبيب الخط الساخن", () => {
+  assert.equal(medicalDoctorLabel([TEAM.FOLLOWUP_DOCTOR], [], false), "طبيب المتابعة");
+  assert.equal(medicalDoctorLabel([TEAM.HOTLINE_DOCTOR], [TEAM.FOLLOWUP_DOCTOR], false), "طبيب الخط الساخن");
+  assert.equal(medicalDoctorLabel([], [TEAM.HOTLINE_DOCTOR], false), "طبيب الخط الساخن");
+  assert.equal(medicalDoctorLabel([], [TEAM.RESEARCH], true), "طبيب المتابعة");
+  assert.equal(medicalDoctorLabel([TEAM.RESEARCH], [TEAM.RESEARCH], false), null);
 });

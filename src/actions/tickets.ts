@@ -15,7 +15,7 @@ import {
   EGYPTIAN, TEAM, TRIAGE_LABELS, hasCaseCode, identityError, normalizeDigits, parseMentions,
   GENDERS, OUTBOUND_EMERGENCY_SLA_MINUTES, researchOutcome, slaDeadlineAfterReceive, slaDeadlineAfterTransfer,
   slaDeadlineFor, transferTargets, transferTargetsForTicket, triageHolders,
-  RESEARCH_REQUEST_TYPES, isSlaClass, type MersalDecision,
+  RESEARCH_REQUEST_TYPES, isSlaClass, medicalDoctorLabel, type MersalDecision,
 } from "@/lib/workflow";
 import { applySlaClass, syncStageSlaSoon } from "@/lib/stage-sla";
 import { applyMersalDecision, applyPreliminaryApproval, validateDecision } from "@/lib/mersal-decision";
@@ -350,17 +350,17 @@ export async function addComment(ticketId: string, kind: "update" | "note", body
     const created = await prisma.ticketComment.create({
       data: { ticketId, authorId: user.id, kind, body: clean, mentions: mentioned.map((m) => m.username) },
     });
-    // 🩺 «تحديث» من طبيب المتابعة ← الجزء الطبي في ملف الحالة في سيستم الحالات
-    // اللي كاتبه في فريق طبيب المتابعة أو المدير، أو التذكرة عند طبيب المتابعة دلوقتي
-    const followup = user.teamCodes.includes(TEAM.FOLLOWUP_DOCTOR) || isManager(user) ||
-      ticket.teams.some((t) => t.access === "holder" && t.team.code === TEAM.FOLLOWUP_DOCTOR);
+    // 🩺 «تحديث» من طبيب المتابعة أو طبيب الخط الساخن ← الجزء الطبي في ملف الحالة في سيستم الحالات
+    // اللي كاتبه في فريق منهم أو المدير، أو التذكرة عند واحد منهم دلوقتي
+    const doctor = medicalDoctorLabel(user.teamCodes, ticket.teams.filter((t) => t.access === "holder").map((t) => t.team.code), isManager(user));
+    const followup = !!doctor;
     const noCode = kind === "update" && followup && !ticket.caseCode?.trim() && caseDecisionSyncEnabled();
     const medical = noCode
       ? { warning: "التحديث اتسجل على التذكرة بس — التذكرة مفيهاش كود حالة علشان يتسجل في الجزء الطبي في سيستم الحالات" }
       : kind === "update" && followup && !!ticket.caseCode?.trim()
       ? await syncCaseMedical({
         ticketId, ticketNumber: ticket.ticketNumber, caseCode: ticket.caseCode, commentId: created.id, at: created.createdAt,
-        body: clean, by: user.name, actorId: user.id,
+        body: clean, by: user.name, actorId: user.id, doctor: doctor ?? undefined,
       })
       : {};
 
