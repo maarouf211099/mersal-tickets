@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { prisma } from "./prisma";
-import { CLOSE_CATEGORIES, DONATION_CLOSE_CATEGORIES, SLA_CLASSES, SLA_MINUTES, STAGE_SLA_MINUTES, type StageSla, type TicketType } from "./workflow";
+import { CLOSE_CATEGORIES, CLOSE_CATEGORIES_ADD_ONCE, DONATION_CLOSE_CATEGORIES, SLA_CLASSES, SLA_MINUTES, STAGE_SLA_MINUTES, type StageSla, type TicketType } from "./workflow";
 
 export type Announcement = { text: string; tone: "info" | "warning" | "danger"; active: boolean };
 export type Settings = {
@@ -30,7 +30,19 @@ export const getSettings = cache(async (): Promise<Settings> => {
     const m = Object.fromEntries(rows.map((r) => [r.key, r.value])) as Record<string, unknown>;
     const sla = { ...DEFAULTS.sla, ...((m.sla as Partial<Settings["sla"]>) ?? {}) };
     for (const k of Object.keys(sla) as TicketType[]) if (!(sla[k] >= 1)) sla[k] = DEFAULTS.sla[k];
-    const cats = Array.isArray(m.closeCategories) && m.closeCategories.length ? (m.closeCategories as string[]) : DEFAULTS.closeCategories;
+    let cats = Array.isArray(m.closeCategories) && m.closeCategories.length ? (m.closeCategories as string[]) : DEFAULTS.closeCategories;
+    // سبب جديد (CLOSE_CATEGORIES_ADD_ONCE) على قايمة متحفظة قبله ← يتضاف مرة واحدة ويتعلّم إنه اتضاف (closeCategoriesAddedOnce)
+    if (Array.isArray(m.closeCategories) && m.closeCategories.length) {
+      const done = Array.isArray(m.closeCategoriesAddedOnce) ? (m.closeCategoriesAddedOnce as string[]) : [];
+      const add = CLOSE_CATEGORIES_ADD_ONCE.filter((c) => !done.includes(c));
+      if (add.length) {
+        cats = [...new Set([...cats, ...add])];
+        await prisma.$transaction([
+          prisma.setting.upsert({ where: { key: "closeCategories" }, update: { value: cats }, create: { key: "closeCategories", value: cats } }),
+          prisma.setting.upsert({ where: { key: "closeCategoriesAddedOnce" }, update: { value: [...done, ...add] }, create: { key: "closeCategoriesAddedOnce", value: [...done, ...add] } }),
+        ]).catch(() => {});
+      }
+    }
     const dcats = Array.isArray(m.donationCloseCategories) && m.donationCloseCategories.length ? (m.donationCloseCategories as string[]) : DEFAULTS.donationCloseCategories;
     return { sla, stageSla: readStageSla(m.stageSla), closeCategories: cats, donationCloseCategories: dcats, announcement: { ...DEFAULTS.announcement, ...((m.announcement as Partial<Announcement>) ?? {}) }, forcePasswordChange: m.forcePasswordChange === true };
   } catch {

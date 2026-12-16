@@ -58,7 +58,10 @@ export const CLOSE_CATEGORIES = [
   "استبعاد الأبحاث",
   "توفير الخدمة من وزارة الصحة أو التأمين",
   "تم استلام الحالة",
+  "تم تكويدها",
 ];
+// أسباب اتضافت بعد ما المدير حفظ قايمته (بطلب المدير): بتتضاف للقايمة المحفوظة مرة واحدة بس — ولو المدير شالها بعد كده مابترجعش
+export const CLOSE_CATEGORIES_ADD_ONCE = ["تم تكويدها"];
 
 export function minutesLabel(m: number): string {
   if (m < 60) return `${m} دقيقة`;
