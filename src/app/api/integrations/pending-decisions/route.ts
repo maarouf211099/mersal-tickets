@@ -4,7 +4,7 @@ import { TEAM, TYPE_LABELS, normalizeDigits } from "@/lib/workflow";
 
 export const dynamic = "force-dynamic";
 
-// سيستم الحالات بيسأل هنا: إيه الحالات اللي مستنية «قرار طوارئ» (التذاكر اللي واقفة عند فريق قرارات مرسال دلوقتي بس)
+// سيستم الحالات بيسأل هنا: إيه الحالات اللي مستنية «قرار طوارئ» (التذاكر اللي عند قرارات مرسال دلوقتي)
 // ومين أعضاء فريق القرارات (علشان القايمة تظهر لهم بس). الحماية بنفس السر المشترك CASES_WEBHOOK_SECRET.
 function authorized(req: Request): boolean {
   const secret = process.env.CASES_WEBHOOK_SECRET?.trim() ?? "";
@@ -21,7 +21,7 @@ export async function GET(req: Request) {
   const team = await prisma.team.findUnique({ where: { code: TEAM.MERSAL_DECISIONS }, select: { id: true } });
   if (!team) return Response.json({ ok: true, members: [], items: [], withoutCode: 0 });
 
-  const [rows, members] = await Promise.all([
+  const [rows, members, prelim] = await Promise.all([
     prisma.ticketTeam.findMany({
       where: { teamId: team.id, access: "holder", ticket: { status: "pending", type: { not: "device_request" } } },
       orderBy: { addedAt: "asc" },
@@ -34,6 +34,15 @@ export async function GET(req: Request) {
     prisma.user.findMany({
       where: { isActive: true, teams: { some: { teamId: team.id } } },
       select: { username: true },
+    }),
+    // موافقة مبدئية ولسه من غير قرار نهائي — كملت لطبيب المتابعة بس لسه مستنية القرار
+    prisma.ticket.findMany({
+      where: { status: "pending", type: { not: "device_request" }, mersalPrelimAt: { not: null }, mersalDecision: null },
+      orderBy: { mersalPrelimAt: "asc" },
+      take: 300,
+      select: { ticketNumber: true, caseCode: true, beneficiaryName: true, type: true, researchRequestType: true, researchDecision: true, slaClass: true,
+                stages: { where: { stage: "decisions", endedAt: null }, select: { dueAt: true }, take: 1 },
+                mersalPrelimAt: true, mersalPrelimText: true, mersalPrelimBy: true },
     }),
   ]);
 
@@ -62,8 +71,18 @@ export async function GET(req: Request) {
       preliminary: false,
       slaClass: r.ticket.slaClass, stageDue: r.ticket.stages[0]?.dueAt.toISOString() ?? null,
     }));
-  // الموافقة المبدئية اللي كمّلت لطبيب المتابعة (أو أي فريق تاني) مابقتش في القايمة (بطلب المدير):
-  // «مستنية قرار طوارئ» = التذاكر اللي واقفة عند فريق القرارات دلوقتي بس
+  const seen = new Set(items.map((x) => x.ticketNumber));
+  for (const t of prelim) {
+    if (seen.has(t.ticketNumber)) continue;
+    const code = normalizeDigits(t.caseCode ?? "").replace(/\D/g, "");
+    items.push({
+      code, noCode: !code, name: t.beneficiaryName, ticketNumber: t.ticketNumber, type: TYPE_LABELS[t.type],
+      researchType: t.researchRequestType, researchAccepted: t.researchDecision === "accepted",
+      since: (t.mersalPrelimAt ?? new Date()).toISOString(),
+      preliminary: true, prelimText: t.mersalPrelimText ?? "", prelimBy: t.mersalPrelimBy ?? "",
+      slaClass: t.slaClass, stageDue: t.stages[0]?.dueAt.toISOString() ?? null,
+    });
+  }
   return Response.json({
     ok: true,
     members: members.map((m) => m.username.toLowerCase()),
