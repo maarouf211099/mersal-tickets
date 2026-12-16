@@ -37,7 +37,8 @@ export async function GET(req: Request) {
     }),
     // موافقة مبدئية ولسه من غير قرار نهائي — كملت لطبيب المتابعة بس لسه مستنية القرار
     prisma.ticket.findMany({
-      where: { status: "pending", type: { not: "device_request" }, mersalPrelimAt: { not: null }, mersalDecision: null },
+      // اللي قرارات مرسال نقلتها لطبيب المتابعة / الخط الساخن (decisions-transfer) مابتفضلش هنا
+      where: { status: "pending", type: { not: "device_request" }, mersalPrelimAt: { not: null }, mersalDecision: null, events: { none: { action: "decisions_released" } } },
       orderBy: { mersalPrelimAt: "asc" },
       take: 300,
       select: { ticketNumber: true, caseCode: true, beneficiaryName: true, type: true, researchRequestType: true, researchDecision: true, slaClass: true,
