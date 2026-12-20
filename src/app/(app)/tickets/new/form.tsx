@@ -115,7 +115,7 @@ export function NewTicketForm({ targets, defaultSource, sla, casesOn = false, ca
       )}
 
       <Step n={caseReg && !hasCode && type ? 5 : 4} title="المرفقات" optional>
-        <Label htmlFor="files">صور، PDF، Word، Excel — حتى 5 ملفات، بحد أقصى 10 ميجابايت للملف</Label>
+        <Label htmlFor="files">صور، PDF، Word، Excel، فيديو — من غير حد للعدد أو الحجم</Label>
         <FileInput id="files" />
       </Step>
 

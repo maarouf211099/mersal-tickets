@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { cleanupTmpUploads } from "./storage";
 import { stageSlaTick } from "./stage-sla";
 import { prisma } from "./prisma";
 import { DEFAULT_TEAMS } from "./workflow";
@@ -27,6 +28,8 @@ export async function bootstrap() {
     // قرارات/موافقات اتاخدت هنا وفشل تسجيلها «قرار» في ملف الحالة في سيستم الحالات → بتتعاد لوحدها
     caseDecisionSyncTick().catch((err) => console.error("[mersal-tickets] case decision sync tick failed:", err));
   }, 60_000).unref();
+  // الملفات اللي اترفعت (/api/uploads) والفورم بتاعها ماتبعتش — بتتمسح بعد يوم
+  setInterval(() => { cleanupTmpUploads().catch((err) => console.error("[mersal-tickets] tmp uploads cleanup failed:", err)); }, 3600_000).unref();
 
   // مرة مع كل تشغيل: القرارات اللي اتاخدت من زرار التذكرة في آخر 30 يوم ومااتسجلتش في سيستم الحالات بتدخل الطابور
   setTimeout(() => {

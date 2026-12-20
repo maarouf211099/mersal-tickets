@@ -21,5 +21,6 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.svg).*)"],
+  // /api/uploads برّه الـmiddleware: الـmiddleware بيقرا الـbody بحد 10 ميجا — والـroute بيتحقق من الجلسة بنفسه
+  matcher: ["/((?!_next/static|_next/image|favicon.svg|api/uploads).*)"],
 };

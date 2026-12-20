@@ -8,7 +8,7 @@ import { donationSourcesFor } from "@/lib/donations";
 import { isDonationUser, isManager } from "@/lib/access";
 import { notify, teamMemberIds } from "@/lib/notify";
 import { nextTicketNumber } from "@/lib/ticket-number";
-import { pickFiles, saveFile, validateFiles } from "@/lib/storage";
+import { collectAttachments } from "@/lib/storage";
 import {
   DONATION_SOURCE_MAP, DONATION_TARGET_CODES, DONOR_TYPES, NO_SLA_DEADLINE, normalizeDigits,
 } from "@/lib/workflow";
@@ -54,10 +54,9 @@ export async function createDonation(form: FormData): Promise<Result> {
     });
     if (!target) return { ok: false, error: "اختار الفريق اللي هتتحوّل له التذكرة" };
 
-    const files = pickFiles(form);
-    const fileErr = validateFiles(files);
-    if (fileErr) return { ok: false, error: fileErr };
-    const saved = await Promise.all(files.map(saveFile));
+    const att = await collectAttachments(form, user.id);
+    if ("error" in att) return { ok: false, error: att.error! };
+    const saved = att.saved;
     const ticketNumber = await nextTicketNumber("donation");
 
     const ticket = await prisma.ticket.create({

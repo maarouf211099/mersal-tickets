@@ -12,6 +12,7 @@ import { EGYPTIAN, hasSla, SOURCE_LABELS, TRIAGE_LABELS, TYPE_LABELS, slaState, 
 import { SlaBadge, StatusBadge, TeamChip, TypeBadge } from "@/components/ui/badge";
 import { SlaCountdown } from "@/components/tickets/sla-countdown";
 import { displayName, formatBytes, formatDateTime, formatSince } from "@/lib/utils";
+import { PLAYABLE_VIDEO } from "@/lib/storage";
 import { TicketActions } from "./actions-panel";
 import { CommentBox } from "./comment-box";
 import { UploadBox } from "./upload-box";
@@ -360,8 +361,12 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
                   <span className="truncate">{a.fileName}</span>
                 </a>
                 <span className="shrink-0 text-xs text-slate-400">
-                  {formatBytes(a.size)} · {displayName(a.uploadedBy.fullName)} · {formatDateTime(a.createdAt)}
+                  {formatBytes(Number(a.size))} · {displayName(a.uploadedBy.fullName)} · {formatDateTime(a.createdAt)}
                 </span>
+                {PLAYABLE_VIDEO.has(a.mimeType) && (
+                  // 🎬 الفيديو بيشتغل في مكانه (بيتحمّل جزء جزء — Range)
+                  <video controls preload="metadata" className="no-print mt-1 max-h-80 w-full rounded-lg bg-black" src={`/api/attachments/${a.id}`} />
+                )}
               </li>
             ))}
             {ticket.attachments.length === 0 && <li className="text-sm text-slate-400">لا توجد مرفقات</li>}

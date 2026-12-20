@@ -4,7 +4,7 @@ const nextConfig = {
   output: "standalone",
   poweredByHeader: false,
   experimental: {
-    // المرفقات بتترفع مع فورم التيكت — 10 ميجا للملف، 5 ملفات كحد أقصى
+    // المرفقات بتترفع لوحدها على /api/uploads (من غير حد) — الحد ده للملفات اللي بتيجي جوه الفورم نفسه (الطريقة القديمة)
     serverActions: { bodySizeLimit: "55mb" },
   },
   serverExternalPackages: ["bcryptjs"],

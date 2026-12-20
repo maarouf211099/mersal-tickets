@@ -10,7 +10,7 @@ import { logSystem } from "@/lib/audit";
 import { getSettings } from "@/lib/settings";
 import { nextTicketNumber } from "@/lib/ticket-number";
 import { notify, teamMemberIds } from "@/lib/notify";
-import { pickFiles, removeStoredFile, saveFile, validateFiles } from "@/lib/storage";
+import { collectAttachments, pickFiles, removeStoredFile, validateFiles } from "@/lib/storage";
 import {
   EGYPTIAN, TEAM, TRIAGE_LABELS, hasCaseCode, identityError, normalizeDigits, parseMentions,
   GENDERS, OUTBOUND_EMERGENCY_SLA_MINUTES, researchOutcome, slaDeadlineAfterReceive, slaDeadlineAfterTransfer,
@@ -215,7 +215,9 @@ export async function createTicket(form: FormData): Promise<{ ok: true; id: stri
 
     const ticketNumber = await nextTicketNumber(meta.data.type);
     const createdAt = new Date();
-    const saved = await Promise.all(files.map(saveFile));
+    const att = await collectAttachments(form, user.id);
+    if ("error" in att) return { ok: false, error: att.error! };
+    const saved = att.saved;
 
     const ticket = await prisma.ticket.create({
       data: {
@@ -821,11 +823,10 @@ export async function uploadAttachments(ticketId: string, form: FormData): Promi
     const user = await requireUser();
     const { perms } = await loadWithPerms(user, ticketId);
     if (!perms.canComment) return { ok: false, error: "غير مصرح" };
-    const files = pickFiles(form);
-    if (files.length === 0) return { ok: false, error: "يُرجى اختيار ملف" };
-    const err = validateFiles(files);
-    if (err) return { ok: false, error: err };
-    const saved = await Promise.all(files.map(saveFile));
+    const att = await collectAttachments(form, user.id);
+    if ("error" in att) return { ok: false, error: att.error! };
+    const saved = att.saved;
+    if (saved.length === 0) return { ok: false, error: "يُرجى اختيار ملف" };
     await prisma.$transaction([
       prisma.attachment.createMany({ data: saved.map((f) => ({ ...f, ticketId, uploadedById: user.id })) }),
       prisma.ticketEvent.create({

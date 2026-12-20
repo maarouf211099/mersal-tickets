@@ -341,7 +341,7 @@ model Attachment {
   uploadedBy   User     @relation(fields: [uploadedById], references: [id])
   fileName     String
   mimeType     String
-  size         Int
+  size         BigInt
   // اسم الملف على الديسك (جوه UPLOAD_DIR) — مش بيتعرض للمستخدم
   storageKey   String   @unique
   createdAt    DateTime @default(now())
