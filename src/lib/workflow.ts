@@ -431,6 +431,7 @@ export function planStages(t: {
   closed: boolean; closedAt: Date | null; holderCodes: (string | null)[];
   visitAt: Partial<Record<string, Date>>; // آخر مرة كل فريق مسك التذكرة (بالكود)
   finalDecisionAt: Date | null; prelimPending: boolean; stages: StageRow[];
+  prelimAt?: Date | null; // وقت تسجيل الموافقة المبدئية — نهاية مهلة القرارات (بطلب المدير)
   researchDecision?: string | null; // "accepted" = الأبحاث قبلت الحالة (فخروجها لطبيب المتابعة نهاية مرحلة الأبحاث مش رجوع)
 }, now: Date): StagePlan {
   const H = new Set(t.holderCodes.filter((c): c is string => !!c));
@@ -456,15 +457,19 @@ export function planStages(t: {
     else if (H.has(TEAM.MERSAL_DECISIONS) || (!H.has(TEAM.RESEARCH) && H.size > 0 && !backToEmergency)) plan.end.push({ stage: "research", at: now });
   } else { const at = canStart("research"); if (at) plan.start.push({ stage: "research", at }); }
 
-  // القرارات: من الوصول لحد القرار النهائي. الموافقة المبدئية ما بتقفلش المهلة.
+  // القرارات (بطلب المدير، ديسمبر 2026): المهلة من استلام الحالة لحد **تسجيل الموافقة المبدئية** — مش لحد تسجيل القرار في سيستم الحالات.
+  // لو مفيش موافقة مبدئية (قرار نهائي على طول): لحد القرار النهائي. وبعد الموافقة المبدئية مفيش مهلة قرارات جديدة لحد ما القرار النهائي يتسجل.
   const d = open("decisions");
   let decisionsEndedAt: Date | null = null;
+  const prelimAt = t.prelimAt ?? null;
   if (d) {
-    if (t.finalDecisionAt && t.finalDecisionAt.getTime() >= d.startedAt.getTime()) decisionsEndedAt = t.finalDecisionAt;
+    const inStage = (x: Date | null) => (x && x.getTime() >= d.startedAt.getTime() ? x : null);
+    const pre = inStage(prelimAt), fin = inStage(t.finalDecisionAt);
+    if (pre || fin) decisionsEndedAt = pre && fin ? (pre.getTime() <= fin.getTime() ? pre : fin) : (pre ?? fin);
     else if (t.closed) decisionsEndedAt = closeAt;
     else if (!H.has(TEAM.MERSAL_DECISIONS) && !t.prelimPending && H.size > 0) decisionsEndedAt = now;
     if (decisionsEndedAt) plan.end.push({ stage: "decisions", at: decisionsEndedAt });
-  } else { const at = canStart("decisions"); if (at) plan.start.push({ stage: "decisions", at }); }
+  } else if (!t.prelimPending) { const at = canStart("decisions"); if (at) plan.start.push({ stage: "decisions", at }); }
 
   // طبيب المتابعة: ساعة من القرار النهائي لو التذكرة راحت له
   const f = open("followup");
@@ -472,9 +477,10 @@ export function planStages(t: {
     if (t.closed) plan.end.push({ stage: "followup", at: closeAt });
     else if (!H.has(TEAM.FOLLOWUP_DOCTOR) && H.size > 0) plan.end.push({ stage: "followup", at: now });
   } else if (!t.closed && H.has(TEAM.FOLLOWUP_DOCTOR) && t.finalDecisionAt) {
-    const decided = decisionsEndedAt && decisionsEndedAt.getTime() === t.finalDecisionAt.getTime()
-      ? true
-      : t.stages.some((s) => s.stage === "decisions" && s.endedAt && s.endedAt.getTime() === t.finalDecisionAt!.getTime());
+    // مرحلة القرارات اتقفلت بالقرار ده — أو بالموافقة المبدئية اللي قبله (المهلة بقت بتتقفل عندها)
+    const byDecision = (at: Date | null | undefined) => !!at && (at.getTime() === t.finalDecisionAt!.getTime()
+      || (!!prelimAt && at.getTime() === prelimAt.getTime() && prelimAt.getTime() <= t.finalDecisionAt!.getTime()));
+    const decided = byDecision(decisionsEndedAt) || t.stages.some((s) => s.stage === "decisions" && byDecision(s.endedAt));
     const prev = last("followup");
     // طبيب المتابعة مسكها بعد القرار النهائي بفترة (مثلًا رجعت له من الأبحاث في إعادة مناقشة) — دي مش «ساعة المتابعة» بتاعة القرار ده
     const fuAt = t.visitAt[TEAM.FOLLOWUP_DOCTOR];

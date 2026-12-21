@@ -26,7 +26,10 @@ export async function syncStageSla(ticketId: string, sla?: StageSla, now: Date =
   const finalDecisionAt = t.mersalDecision && t.mersalDecidedAt ? t.mersalDecidedAt : null;
   const plan = planStages({
     closed: t.status === "closed", closedAt: t.closedAt, holderCodes: t.teams.map((x) => x.team.code), visitAt,
-    finalDecisionAt, prelimPending: !!t.mersalPrelimAt && !finalDecisionAt, stages: t.stages, researchDecision: t.researchDecision,
+    // prelimPending = فيه موافقة مبدئية ولسه القرار النهائي بتاعها ماتسجلش (قرار نهائي أقدم منها مايتحسبش)
+    finalDecisionAt, prelimAt: t.mersalPrelimAt,
+    prelimPending: !!t.mersalPrelimAt && (!finalDecisionAt || finalDecisionAt.getTime() < t.mersalPrelimAt.getTime()),
+    stages: t.stages, researchDecision: t.researchDecision,
   }, now);
   if (!plan.end.length && !plan.start.length) return;
   const minutes = sla ?? (await getSettings()).stageSla;
@@ -59,9 +62,29 @@ export async function applySlaClass(ticketId: string, cls: SlaClass): Promise<vo
   await syncStageSla(ticketId, sla);
 }
 
+// مهلة القرارات بقت بتتقفل عند الموافقة المبدئية (بطلب المدير): المراحل اللي اتقفلت قبل التحديث عند القرار النهائي
+// وكان فيها موافقة مبدئية قبله ← نهايتها ترجع لوقت الموافقة المبدئية (عشان التقارير). مرة لكل تشغيل، وتكرارها مابيغيّرش حاجة.
+let prelimEndFixed = false;
+async function fixDecisionsEndAtPrelim(): Promise<void> {
+  if (prelimEndFixed) return;
+  prelimEndFixed = true;
+  try {
+    const n = await prisma.$executeRaw`
+      UPDATE "TicketStage" s SET "endedAt" = t."mersalPrelimAt"
+      FROM "Ticket" t
+      WHERE s."ticketId" = t."id" AND s."stage" = 'decisions' AND t."mersalPrelimAt" IS NOT NULL
+        AND t."mersalPrelimAt" >= s."startedAt" AND s."endedAt" > t."mersalPrelimAt"`;
+    if (n) console.log(`[mersal-tickets] decisions SLA: ${n} stage(s) now end at the preliminary approval`);
+  } catch (e) {
+    prelimEndFixed = false;
+    console.error("[mersal-tickets] decisions SLA prelim fix failed:", e);
+  }
+}
+
 // كل دقيقة: نظبط المراحل لكل التذاكر اللي ليها تصنيف، ونبعت إشعار مرة واحدة لكل مرحلة عدّت مهلتها
 export async function stageSlaTick(): Promise<void> {
   const now = new Date();
+  await fixDecisionsEndAtPrelim();
   const sla = (await getSettings()).stageSla ?? STAGE_SLA_MINUTES;
   const active = await prisma.ticket.findMany({
     where: { slaClass: { not: null }, OR: [{ status: "pending" }, { stages: { some: { endedAt: null } } }] },

@@ -124,12 +124,25 @@ test("stage plan: research → back to emergency keeps the clock → decisions �
   p = planStages({ ...base, holderCodes: [TEAM.MERSAL_DECISIONS], visitAt: { [TEAM.RESEARCH]: T(4), [TEAM.MERSAL_DECISIONS]: T(5) }, stages: [research] }, T(5));
   assert.deepEqual(p, { end: [{ stage: "research", at: T(5) }], start: [{ stage: "decisions", at: T(5) }] });
   const done = { ...research, endedAt: T(5) }, dec = { stage: "decisions", startedAt: T(5), endedAt: null as Date | null };
-  // موافقة مبدئية والتذكرة عند طبيب المتابعة: مهلة القرارات لسه شغالة ومفيش ساعة متابعة
-  p = planStages({ ...base, prelimPending: true, holderCodes: [TEAM.FOLLOWUP_DOCTOR], visitAt: { [TEAM.MERSAL_DECISIONS]: T(5) }, stages: [done, dec] }, T(6));
+  // موافقة مبدئية والتذكرة عند طبيب المتابعة: مهلة القرارات بتتقفل وقت الموافقة المبدئية (بطلب المدير) ومفيش ساعة متابعة لسه
+  p = planStages({ ...base, prelimPending: true, prelimAt: T(6), holderCodes: [TEAM.FOLLOWUP_DOCTOR], visitAt: { [TEAM.MERSAL_DECISIONS]: T(5) }, stages: [done, dec] }, T(6));
+  assert.deepEqual(p, { end: [{ stage: "decisions", at: T(6) }], start: [] });
+  const decPre = { ...dec, endedAt: T(6) };
+  // رجعت للقرارات والقرار النهائي لسه: مفيش مهلة قرارات جديدة (المهلة خلصت عند الموافقة المبدئية)
+  p = planStages({ ...base, prelimPending: true, prelimAt: T(6), holderCodes: [TEAM.MERSAL_DECISIONS], visitAt: { [TEAM.MERSAL_DECISIONS]: T(6.5) }, stages: [done, decPre] }, T(6.5));
   assert.deepEqual(p, { end: [], start: [] });
-  // القرار النهائي (تكفل): القرارات تتقفل وقت القرار وتبدأ ساعة طبيب المتابعة منه
+  // القرار النهائي اتسجل بعد الموافقة المبدئية: مهلة القرارات زي ما هي (اتقفلت عند المبدئية) وتبدأ ساعة طبيب المتابعة من القرار النهائي
+  p = planStages({ ...base, prelimAt: T(6), finalDecisionAt: T(7), holderCodes: [TEAM.FOLLOWUP_DOCTOR], visitAt: { [TEAM.MERSAL_DECISIONS]: T(5), [TEAM.FOLLOWUP_DOCTOR]: T(6) }, stages: [done, decPre] }, T(8));
+  assert.deepEqual(p, { end: [], start: [{ stage: "followup", at: T(7) }] });
+  // مهلة لسه مفتوحة (تذكرة قديمة) وفيها موافقة مبدئية وقرار نهائي: بتتقفل عند الموافقة المبدئية مش القرار النهائي
+  p = planStages({ ...base, prelimAt: T(6), finalDecisionAt: T(7), holderCodes: [TEAM.FOLLOWUP_DOCTOR], visitAt: { [TEAM.MERSAL_DECISIONS]: T(5), [TEAM.FOLLOWUP_DOCTOR]: T(6) }, stages: [done, dec] }, T(8));
+  assert.deepEqual(p, { end: [{ stage: "decisions", at: T(6) }], start: [{ stage: "followup", at: T(7) }] });
+  // قرار نهائي من غير موافقة مبدئية (تكفل): القرارات تتقفل وقت القرار وتبدأ ساعة طبيب المتابعة منه
   p = planStages({ ...base, finalDecisionAt: T(7), holderCodes: [TEAM.FOLLOWUP_DOCTOR], visitAt: { [TEAM.MERSAL_DECISIONS]: T(5) }, stages: [done, dec] }, T(8));
   assert.deepEqual(p, { end: [{ stage: "decisions", at: T(7) }], start: [{ stage: "followup", at: T(7) }] });
+  // موافقة مبدئية قديمة من جولة فاتت (قبل ما المهلة دي تبدأ): ماتقفلش المهلة الجديدة
+  p = planStages({ ...base, prelimAt: T(2), holderCodes: [TEAM.MERSAL_DECISIONS], visitAt: { [TEAM.MERSAL_DECISIONS]: T(5) }, stages: [done, dec] }, T(6));
+  assert.deepEqual(p, { end: [], start: [] });
   // استبعاد (راحت Admin الطوارئ): القرارات تتقفل ومفيش ساعة متابعة
   p = planStages({ ...base, finalDecisionAt: T(7), holderCodes: [TEAM.EMERGENCY_ADMIN], visitAt: { [TEAM.MERSAL_DECISIONS]: T(5) }, stages: [done, dec] }, T(8));
   assert.deepEqual(p, { end: [{ stage: "decisions", at: T(7) }], start: [] });
