@@ -15,7 +15,7 @@ export function describeEvent(action: string, metadata: unknown): string {
     case "research_accepted": return withNote(`قبلت الأبحاث الحالة ← ${list(m.to)}`, m.comment);
     case "mersal_decision": return withNote(`${m.source === "cases" ? `🗂️ من سيستم الحالات${m.by ? ` (${m.by})` : ""} — ` : ""}قرار مرسال: ${m.label ?? ""}${m.amount ? ` (المساهمة: ${m.amount} — المعدل: ${m.rate ?? "—"}${m.rate && m.duration ? ` — مدة القرار: ${m.duration}` : ""})` : ""} ← ${m.to ?? ""}`, m.comment);
     case "mersal_preliminary": return withNote(`${m.source === "cases" ? `🗂️ من سيستم الحالات${m.by ? ` (${m.by})` : ""} — ` : ""}✅ موافقة مبدئية من قرارات مرسال ← ${m.to ?? ""} (القرار النهائي لسه)`, m.comment);
-    case "case_decision_synced": return `القرار اتسجل في قرارات الحالة ${m.code ?? ""} في سيستم الحالات${m.retry ? " (بعد إعادة المحاولة)" : ""}${m.duplicate ? " — كان متسجل هناك قبل كده" : ""}`;
+    case "case_decision_synced": return m.skipped ? "القرار متسجل على التذكرة فقط — لا يُسجَّل في سيستم الحالات" : `القرار اتسجل في قرارات الحالة ${m.code ?? ""} في سيستم الحالات${m.retry ? " (بعد إعادة المحاولة)" : ""}${m.duplicate ? " — كان متسجل هناك قبل كده" : ""}`;
     case "case_decision_sync_failed": return m.final
       ? `⚠️ القرار ماتسجلش في سيستم الحالات نهائيًا (${m.code ?? ""}): ${m.error ?? ""} — سجّله يدوي في ملف الحالة`
       : `القرار ماتسجلش في سيستم الحالات (${m.code ?? ""}): ${m.error ?? ""}${m.queued ? " — هيتعاد لوحده" : ""}`;

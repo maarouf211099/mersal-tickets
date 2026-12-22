@@ -51,7 +51,7 @@ export async function syncCaseDecision(i: CaseSyncInput): Promise<{ warning?: st
   try {
     const r = await pushCaseDecision(code, i.text, { ticketNumber: i.ticketNumber, by: i.by, committee: i.committee ?? "", at: i.decidedAt });
     await prisma.ticketEvent.create({
-      data: { ticketId: i.ticketId, actorId: i.actorId, action: "case_decision_synced", metadata: { code, ...ref, ...(r.duplicate && { duplicate: true }) } },
+      data: { ticketId: i.ticketId, actorId: i.actorId, action: "case_decision_synced", metadata: { code, ...ref, ...(r.duplicate && { duplicate: true }), ...(r.skipped && { skipped: true }) } },
     });
     return {};
   } catch (e) {
@@ -138,7 +138,7 @@ export async function caseDecisionSyncTick(): Promise<void> {
         await prisma.ticketEvent.create({
           data: {
             ticketId: it.ticketId, actorId: null, action: it.kind === "medical" ? "case_medical_synced" : "case_decision_synced",
-            metadata: { code: it.code, retry: attempts, ...(it.eventId && { eventId: it.eventId }), ...(r.duplicate && { duplicate: true }) },
+            metadata: { code: it.code, retry: attempts, ...(it.eventId && { eventId: it.eventId }), ...(r.duplicate && { duplicate: true }), ...(r.skipped && { skipped: true }) },
           },
         });
       } catch (e) {
@@ -216,7 +216,7 @@ export async function syncCaseMedical(i: {
   try {
     const r = await pushCaseDecision(code, text, { ticketNumber: i.ticketNumber, by: i.by, at: i.at, kind: "medical" });
     await prisma.ticketEvent.create({
-      data: { ticketId: i.ticketId, actorId: i.actorId, action: "case_medical_synced", metadata: { code, commentId: i.commentId, ...(r.duplicate && { duplicate: true }) } },
+      data: { ticketId: i.ticketId, actorId: i.actorId, action: "case_medical_synced", metadata: { code, commentId: i.commentId, ...(r.duplicate && { duplicate: true }), ...(r.skipped && { skipped: true }) } },
     });
     return {};
   } catch (e) {

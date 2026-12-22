@@ -149,7 +149,7 @@ export function caseDecisionSyncEnabled() {
 }
 
 // POST على أول عنوان بيرد — مابيكررش الإرسال على عنوان تاني لو الأول وصل (علشان القرار مايتسجلش مرتين)
-type PostReply = { ok?: boolean; error?: string; duplicate?: boolean; code?: number | string; existing?: boolean; why?: string };
+type PostReply = { ok?: boolean; error?: string; duplicate?: boolean; skipped?: string; code?: number | string; existing?: boolean; why?: string };
 async function casesPost(path: string, headers: Record<string, string>, body: unknown): Promise<{ status: number; j: PostReply }> {
   const reasons: string[] = [];
   for (const base of caseBases()) {
@@ -178,7 +178,7 @@ export class CaseDecisionRejected extends Error {
 // meta.at = وقت القرار الأصلي — سيستم الحالات بيسجّل التعليق بيه (اللي بيوصل متأخر مايبانش كأنه «آخر قرار»)
 export async function pushCaseDecision(
   code: string, text: string, meta: { ticketNumber?: string; by?: string; committee?: string; at?: Date | null; kind?: string } = {},
-): Promise<{ duplicate?: boolean }> {
+): Promise<{ duplicate?: boolean; skipped?: boolean }> {
   const medical = meta.kind === "medical";
   if (!caseDecisionSyncEnabled()) throw new Error("ربط سيستم الحالات غير مفعّل على السيرفر (CASES_URL + CASES_WEBHOOK_SECRET)");
   const secret = process.env.CASES_WEBHOOK_SECRET?.trim() ?? "";
@@ -194,7 +194,7 @@ export async function pushCaseDecision(
       if (status === 404) throw new Error("سيستم الحالات لسه نسخة قديمة من غير تسجيل القرارات بالسر المشترك — هيتعاد بعد ما يتحدّث");
       if (status === 400) throw new CaseDecisionRejected(`سيستم الحالات رفض القرار: ${j.error || "بيانات غير صحيحة"}`);
       if (status < 200 || status >= 300 || !j.ok) throw new Error(j.error || `سيستم الحالات رجّع خطأ (${status})`);
-      return { duplicate: !!j.duplicate };
+      return { duplicate: !!j.duplicate, skipped: !!j.skipped };   // skipped = سيستم الحالات موقّف تسجيل قرارات التذاكر (بطلب المدير)
     }
     // 404 = سيستم الحالات لسه نسخة قديمة → بالمفتاح زي الأول
   }
