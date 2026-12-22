@@ -491,15 +491,12 @@ export function planStages(t: {
 }
 
 // كود حالة حقيقي = فيه رقم. التذاكر القديمة فيها نصوص زي «لا يوجد» / «جديد» / «-» في خانة الكود — دي بتتعامل كأنها من غير كود
-// 🩺 «تحديث» مين بيروح الجزء الطبي في ملف الحالة: فريق طبيب المتابعة أو طبيب الخط الساخن (اللي كاتبه، أو التذكرة عنده دلوقتي)، أو المدير.
-// بيرجّع اسم الطبيب اللي يتكتب في التعليق هناك، أو null لو التحديث مايتبعتش
-export function medicalDoctorLabel(writerTeamCodes: (string | null)[], holderCodes: (string | null)[], manager: boolean): string | null {
-  const FU = "طبيب المتابعة", HL = "طبيب الخط الساخن";
-  if (writerTeamCodes.includes(TEAM.FOLLOWUP_DOCTOR)) return FU;
-  if (writerTeamCodes.includes(TEAM.HOTLINE_DOCTOR)) return HL;
-  if (holderCodes.includes(TEAM.FOLLOWUP_DOCTOR)) return FU;
-  if (holderCodes.includes(TEAM.HOTLINE_DOCTOR)) return HL;
-  return manager ? FU : null;
+// 🩺 «تحديث» مين بيروح الجزء الطبي في ملف الحالة: اللي كاتبه عضو في فريق طبيب المتابعة أو طبيب الخط الساخن **بس** (بطلب المدير، ديسمبر 2026) —
+// مش أي حد كتب والتذكرة عند الطبيب، ولا المدير لو مش في الفريق. بيرجّع اسم الطبيب اللي يتكتب في التعليق هناك، أو null لو مايتبعتش
+export function medicalDoctorLabel(writerTeamCodes: (string | null)[]): string | null {
+  if (writerTeamCodes.includes(TEAM.FOLLOWUP_DOCTOR)) return "طبيب المتابعة";
+  if (writerTeamCodes.includes(TEAM.HOTLINE_DOCTOR)) return "طبيب الخط الساخن";
+  return null;
 }
 
 export function hasCaseCode(c?: string | null): boolean {

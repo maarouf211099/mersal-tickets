@@ -353,8 +353,8 @@ export async function addComment(ticketId: string, kind: "update" | "note", body
       data: { ticketId, authorId: user.id, kind, body: clean, mentions: mentioned.map((m) => m.username) },
     });
     // 🩺 «تحديث» من طبيب المتابعة أو طبيب الخط الساخن ← الجزء الطبي في ملف الحالة في سيستم الحالات
-    // اللي كاتبه في فريق منهم أو المدير، أو التذكرة عند واحد منهم دلوقتي
-    const doctor = medicalDoctorLabel(user.teamCodes, ticket.teams.filter((t) => t.access === "holder").map((t) => t.team.code), isManager(user));
+    // اللي كاتبه لازم يكون عضو في فريق منهم — غيرهم (حتى المدير) تحديثه على التذكرة بس
+    const doctor = medicalDoctorLabel(user.teamCodes);
     const followup = !!doctor;
     const noCode = kind === "update" && followup && !ticket.caseCode?.trim() && caseDecisionSyncEnabled();
     const medical = noCode

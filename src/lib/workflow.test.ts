@@ -227,9 +227,9 @@ test("فريق المفوضية مابيحوّلش للأبحاث ولا للق�
 });
 
 test("medicalDoctorLabel: طبيب المتابعة وطبيب الخط الساخن", () => {
-  assert.equal(medicalDoctorLabel([TEAM.FOLLOWUP_DOCTOR], [], false), "طبيب المتابعة");
-  assert.equal(medicalDoctorLabel([TEAM.HOTLINE_DOCTOR], [TEAM.FOLLOWUP_DOCTOR], false), "طبيب الخط الساخن");
-  assert.equal(medicalDoctorLabel([], [TEAM.HOTLINE_DOCTOR], false), "طبيب الخط الساخن");
-  assert.equal(medicalDoctorLabel([], [TEAM.RESEARCH], true), "طبيب المتابعة");
-  assert.equal(medicalDoctorLabel([TEAM.RESEARCH], [TEAM.RESEARCH], false), null);
+  assert.equal(medicalDoctorLabel([TEAM.FOLLOWUP_DOCTOR]), "طبيب المتابعة");
+  assert.equal(medicalDoctorLabel([TEAM.HOTLINE_DOCTOR]), "طبيب الخط الساخن");
+  // اللي مش في فريق الأطباء (حتى المدير) مايتبعتش — ولو التذكرة عند الطبيب
+  assert.equal(medicalDoctorLabel([]), null);
+  assert.equal(medicalDoctorLabel([TEAM.RESEARCH, TEAM.MERSAL_DECISIONS, null]), null);
 });
