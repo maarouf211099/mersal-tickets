@@ -2,7 +2,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import type { SessionUser } from "./auth";
 import { teamHoldScope, ticketScope } from "./access";
-import { normalizeDigits } from "./workflow";
+import { SLA_RUNNING, normalizeDigits } from "./workflow";
 
 export type TicketFilters = {
   status?: string; type?: string; source?: string; teamId?: string;
@@ -43,7 +43,7 @@ export function buildTicketWhere(user: SessionUser, f: TicketFilters): Prisma.Ti
   if (from) and.push({ createdAt: { gte: from } });
   // 🔔 لسه محدش استلمها (التذاكر المفتوحة — طلبات الأجهزة مالهاش استلام)
   if (f.recv === "no") and.push(UNRECEIVED);
-  if (f.sla === "breached") and.push({ status: "pending", slaDeadline: { lt: new Date() } });
+  if (f.sla === "breached") and.push({ status: "pending", slaDeadline: { lt: new Date() }, ...SLA_RUNNING });
   const q = normalizeDigits(f.q?.trim() ?? "");
   if (q) {
     const c = { contains: q, mode: "insensitive" as const };

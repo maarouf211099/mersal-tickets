@@ -14,7 +14,7 @@ import { collectAttachments, pickFiles, removeStoredFile, validateFiles } from "
 import {
   EGYPTIAN, TEAM, TRIAGE_LABELS, hasCaseCode, identityError, normalizeDigits, parseMentions,
   GENDERS, OUTBOUND_EMERGENCY_SLA_MINUTES, researchOutcome, slaDeadlineAfterReceive, slaDeadlineAfterTransfer,
-  slaDeadlineFor, transferTargets, transferTargetsForTicket, triageHolders,
+  slaApprovedAt, slaDeadlineFor, transferTargets, transferTargetsForTicket, triageHolders,
   RESEARCH_REQUEST_TYPES, isSlaClass, medicalDoctorLabel, type MersalDecision,
 } from "@/lib/workflow";
 import { applySlaClass, syncStageSlaSoon } from "@/lib/stage-sla";
@@ -419,7 +419,8 @@ export async function transferTicket(ticketId: string, targetTeamId: string, not
     // لو التيم الجديد مقيد على تيم المحوِّل (زي الهوت لاين دكتور) — التيم المحوِّل يفضل متابع
     const keepObserving = target.transferOnlyFromId && fromIds.includes(target.transferOnlyFromId)
       ? [target.transferOnlyFromId] : [];
-    const newDeadline = ticket.status === "pending" ? slaDeadlineAfterTransfer(ticket.type, target.code, new Date()) : null;
+    // بعد الموافقة المبدئية / القرار المهلة واقفة — التحويل والاستلام مابيبدأوش مهلة جديدة
+    const newDeadline = ticket.status === "pending" && !slaApprovedAt(ticket) ? slaDeadlineAfterTransfer(ticket.type, target.code, new Date()) : null;
     // الأبحاث سلّمت التذكرة من غير قرار: قرارها المعلّق بيتلغي، ولو رجعت لطبيب الخط الساخن يصنّفها من جديد
     const researchLeaves = from.some((h) => h.team.code === TEAM.RESEARCH);
     const medicalReset = {
@@ -676,7 +677,7 @@ export async function receiveTicket(ticketId: string): Promise<Result> {
     if (ticket.receivedAt) return { ok: false, error: "تم استلام التذكرة بالفعل" };
     const now = new Date();
     const holderCodes = ticket.teams.filter((t) => t.access === "holder").map((t) => t.team.code);
-    const deadline = slaDeadlineAfterReceive(ticket.type, holderCodes, now, (await getSettings()).sla);
+    const deadline = slaApprovedAt(ticket) ? null : slaDeadlineAfterReceive(ticket.type, holderCodes, now, (await getSettings()).sla);
     await prisma.ticket.update({
       where: { id: ticketId },
       data: {

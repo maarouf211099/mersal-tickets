@@ -2,7 +2,7 @@ import "server-only";
 // أنواع من غير مهلة — مش بتدخل في نسبة الالتزام
 const NO_SLA_TYPES = new Set<string>(["device_request", "donation"]);
 import { prisma } from "./prisma";
-import { SOURCE_LABELS, TYPE_LABELS, type TicketSource, type TicketType, SLA_CLASSES, STAGE_KEYS, STAGE_LABELS } from "./workflow";
+import { SOURCE_LABELS, TYPE_LABELS, type TicketSource, type TicketType, SLA_CLASSES, STAGE_KEYS, STAGE_LABELS, slaApprovedAt, slaMet } from "./workflow";
 
 const CAIRO = "Africa/Cairo";
 const dayKey = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: CAIRO }).format(d);
@@ -39,11 +39,11 @@ export async function buildReport(r: Range) {
     prisma.ticket.findMany({ where: { createdAt: inRange }, select: { type: true, source: true, createdAt: true, createdById: true } }),
     prisma.ticket.findMany({
       where: { status: "closed", closedAt: inRange },
-      select: { type: true, createdAt: true, closedAt: true, slaDeadline: true, closeCategory: true, closedById: true, teams: { where: { access: "holder" }, select: { teamId: true } } },
+      select: { type: true, createdAt: true, closedAt: true, slaDeadline: true, mersalPrelimAt: true, mersalDecidedAt: true, closeCategory: true, closedById: true, teams: { where: { access: "holder" }, select: { teamId: true } } },
     }),
     prisma.ticket.findMany({
       where: { status: "pending" },
-      select: { type: true, slaDeadline: true, receivedAt: true, assignedToId: true, teams: { where: { access: "holder" }, select: { teamId: true } } },
+      select: { type: true, slaDeadline: true, mersalPrelimAt: true, mersalDecidedAt: true, receivedAt: true, assignedToId: true, teams: { where: { access: "holder" }, select: { teamId: true } } },
     }),
     prisma.team.findMany({ where: { isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true, color: true, _count: { select: { members: true } } } }),
     prisma.user.findMany({ select: { id: true, fullName: true, username: true, isActive: true, teams: { select: { team: { select: { name: true } } } } } }),
@@ -54,13 +54,16 @@ export async function buildReport(r: Range) {
     prisma.systemEvent.count({ where: { createdAt: inRange, action: "login_failed" } }),
   ]);
 
+  // متأخرة = لسه من غير موافقة مبدئية ولا قرار وعدّت الموعد (المهلة بتقف عند الموافقة المبدئية)
+  const late = (t: (typeof openNow)[number]) => !slaApprovedAt(t) && t.slaDeadline < now;
+
   // ── أرقام عامة
   // طلبات الأجهزة مالهاش مهلة — مش بتدخل في نسبة الالتزام
   const slaClosed = closed.filter((t) => !NO_SLA_TYPES.has(t.type));
-  const closedOnTime = slaClosed.filter((t) => t.closedAt! <= t.slaDeadline).length;
+  const closedOnTime = slaClosed.filter(slaMet).length;
   const kpi = {
     created: created.length, closed: closed.length, openNow: openNow.length,
-    breachedNow: openNow.filter((t) => t.slaDeadline < now).length,
+    breachedNow: openNow.filter(late).length,
     unreceivedNow: openNow.filter((t) => !t.receivedAt).length,
     unassignedNow: openNow.filter((t) => !t.assignedToId).length,
     slaPct: slaClosed.length ? Math.round((closedOnTime / slaClosed.length) * 100) : null,
@@ -84,7 +87,7 @@ export async function buildReport(r: Range) {
   for (const t of created) byTypeCreated[t.type]++;
   for (const t of closed) {
     byTypeClosed[t.type]++;
-    if (t.closedAt! <= t.slaDeadline) byTypeOnTime[t.type]++;
+    if (slaMet(t)) byTypeOnTime[t.type]++;
     (typeCloseMs[t.type] ??= []).push(t.closedAt!.getTime() - t.createdAt.getTime());
   }
   const byType = typeKeys.map((k) => ({
@@ -106,8 +109,8 @@ export async function buildReport(r: Range) {
     const cl = closed.filter((t) => t.teams.some((x) => x.teamId === tm.id));
     return {
       id: tm.id, name: tm.name, color: tm.color, members: tm._count.members,
-      open: open.length, breached: open.filter((t) => t.slaDeadline < now).length, unreceived: open.filter((t) => !t.receivedAt).length,
-      closed: cl.length, slaPct: (() => { const c = cl.filter((t) => !NO_SLA_TYPES.has(t.type)); return c.length ? Math.round((c.filter((t) => t.closedAt! <= t.slaDeadline).length / c.length) * 100) : null; })(),
+      open: open.length, breached: open.filter(late).length, unreceived: open.filter((t) => !t.receivedAt).length,
+      closed: cl.length, slaPct: (() => { const c = cl.filter((t) => !NO_SLA_TYPES.has(t.type)); return c.length ? Math.round((c.filter(slaMet).length / c.length) * 100) : null; })(),
       avgCloseHours: cl.length ? hours(avg(cl.map((t) => t.closedAt!.getTime() - t.createdAt.getTime()))) : null,
     };
   }).sort((a, b) => b.open + b.closed - (a.open + a.closed));

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { portalSecret, verifyPortalSummaryRequest } from "@/lib/portal-sso";
+import { SLA_RUNNING } from "@/lib/workflow";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +21,7 @@ export async function GET(req: NextRequest) {
 
   const [open, overdue, emergency, today] = await Promise.all([
     prisma.ticket.count({ where: { status: "pending" } }),
-    prisma.ticket.count({ where: { status: "pending", slaDeadline: { lt: now } } }),
+    prisma.ticket.count({ where: { status: "pending", slaDeadline: { lt: now }, ...SLA_RUNNING } }),
     prisma.ticket.count({ where: { status: "pending", type: "emergency" } }),
     prisma.ticket.count({ where: { createdAt: { gte: dayStartUtc } } }),
   ]);

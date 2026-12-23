@@ -74,17 +74,31 @@ export function slaLabel(type: TicketType, sla: Record<TicketType, number> = SLA
   return minutesLabel(sla[type]);
 }
 
-export type SlaState = "within" | "warning" | "breached" | "met" | "closed" | "none";
+export type SlaState = "within" | "warning" | "breached" | "approved" | "approved_late" | "met" | "closed" | "none";
 
-// التيكت المقفولة: met لو اتقفلت قبل الموعد، breached لو بعده.
-// المفتوحة: warning بعد 80% من الوقت، breached بعد الموعد.
-export function slaState(
-  t: { createdAt: Date; slaDeadline: Date; closedAt?: Date | null },
-  now: Date = new Date(),
-): SlaState {
+// مهلة التذكرة (بطلب المدير، ديسمبر 2026): من استلام الحالة لحد **تسجيل الموافقة المبدئية** — مش لحد تسجيل القرار في سيستم الحالات.
+// القرار النهائي اللي اتاخد على طول من غير موافقة مبدئية بيوقفها كمان، ولو مفيش قرار خالص: لحد الإغلاق.
+export type SlaClock = { slaDeadline: Date; closedAt?: Date | null; mersalPrelimAt: Date | null; mersalDecidedAt: Date | null };
+const earliest = (...xs: (Date | null | undefined)[]) =>
+  xs.reduce<Date | null>((a, x) => (x && (!a || x.getTime() < a.getTime()) ? x : a), null);
+export const slaApprovedAt = (t: Pick<SlaClock, "mersalPrelimAt" | "mersalDecidedAt">) => earliest(t.mersalPrelimAt, t.mersalDecidedAt);
+export const slaEndAt = (t: SlaClock) => earliest(slaApprovedAt(t), t.closedAt);
+export const slaMet = (t: SlaClock) => { const end = slaEndAt(t); return !!end && end.getTime() <= t.slaDeadline.getTime(); };
+// شرط Prisma للتذاكر اللي مهلتها لسه شغالة (يتحط مع status: "pending")
+export const SLA_RUNNING = { mersalPrelimAt: null, mersalDecidedAt: null };
+
+// ترتيب «الأقرب لانتهاء المهلة»: اللي مهلتها شغالة الأول، وبعدها اللي اتوافق عليها (الأحدث)
+export const SLA_ORDER = [
+  { mersalPrelimAt: { sort: "desc", nulls: "first" } }, { mersalDecidedAt: { sort: "desc", nulls: "first" } }, { slaDeadline: "asc" },
+] as const;
+
+// اللي مهلتها خلصت: بعد الموافقة approved / approved_late، وبعد الإغلاق met / closed.
+// الشغالة: warning بعد 80% من الوقت، breached بعد الموعد.
+export function slaState(t: SlaClock & { createdAt: Date }, now: Date = new Date()): SlaState {
   if (!hasSla(t)) return "none";
-  // التذكرة اتقفلت: مابتتكتبش «متأخر» تاني (بطلب المدير) — اتقفلت بعد المهلة = «أُغلقت» بس
-  if (t.closedAt) return t.closedAt <= t.slaDeadline ? "met" : "closed";
+  // التذكرة اتقفلت: مابتتكتبش «متأخر» تاني (بطلب المدير) — بعد المهلة = «أُغلقت» بس
+  if (t.closedAt) return slaMet(t) ? "met" : "closed";
+  if (slaApprovedAt(t)) return slaMet(t) ? "approved" : "approved_late";
   if (now >= t.slaDeadline) return "breached";
   const total = t.slaDeadline.getTime() - t.createdAt.getTime();
   const elapsed = now.getTime() - t.createdAt.getTime();

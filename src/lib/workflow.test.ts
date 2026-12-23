@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   medicalDoctorLabel,
-  slaDeadlineFor, slaState, transferTargets, transferTargetsForTicket, triageHolders, researchOutcome,
+  slaDeadlineFor, slaApprovedAt, slaMet, slaState, transferTargets, transferTargetsForTicket, triageHolders, researchOutcome,
   identityError, normalizeDigits, parseMentions, slaDeadlineAfterTransfer, slaDeadlineAfterReceive, TEAM, EGYPTIAN, type TeamLite,
 } from "./workflow.ts";
 
@@ -16,7 +16,7 @@ test("SLA durations: new case 48h, follow up 72h, emergency 30m", () => {
 });
 
 test("SLA state for open and closed tickets", () => {
-  const t = { createdAt: t0, slaDeadline: mins(30) };
+  const t = { createdAt: t0, slaDeadline: mins(30), mersalPrelimAt: null, mersalDecidedAt: null };
   assert.equal(slaState(t, mins(10)), "within");
   assert.equal(slaState(t, mins(25)), "warning");
   assert.equal(slaState(t, mins(31)), "breached");
@@ -74,6 +74,25 @@ test("emergency transferred to registration gets 48h from transfer", () => {
   assert.deepEqual(slaDeadlineAfterTransfer("emergency", TEAM.REGISTRATION, t0), mins(48 * 60));
   assert.equal(slaDeadlineAfterTransfer("emergency", TEAM.ALEXANDRIA, t0), null);
   assert.equal(slaDeadlineAfterTransfer("new_case", TEAM.REGISTRATION, t0), null);
+});
+
+test("ticket SLA stops at the preliminary approval, not at the final decision or closing", () => {
+  const t = { createdAt: t0, slaDeadline: mins(30), mersalPrelimAt: null as Date | null, mersalDecidedAt: null as Date | null, closedAt: null as Date | null };
+  // موافقة مبدئية في الموعد: مش «متأخر» مهما عدّى وقت، والقرار النهائي أو الإغلاق المتأخر مابيغيّرهاش
+  const ok = { ...t, mersalPrelimAt: mins(20) };
+  assert.equal(slaState(ok, mins(5000)), "approved");
+  assert.equal(slaState({ ...ok, mersalDecidedAt: mins(4000) }, mins(5000)), "approved");
+  assert.equal(slaState({ ...ok, closedAt: mins(4000) }, mins(5000)), "met");
+  assert.equal(slaMet({ ...ok, closedAt: mins(4000) }), true);
+  // الموافقة نفسها اتأخرت
+  assert.equal(slaState({ ...t, mersalPrelimAt: mins(45) }, mins(50)), "approved_late");
+  assert.equal(slaMet({ ...t, mersalPrelimAt: mins(45), closedAt: mins(60) }), false);
+  // قرار نهائي على طول من غير موافقة مبدئية
+  assert.equal(slaState({ ...t, mersalDecidedAt: mins(25) }, mins(500)), "approved");
+  // لسه من غير موافقة: زي ما هي
+  assert.equal(slaApprovedAt(t), null);
+  assert.equal(slaMet(t), false);
+  assert.equal(slaState(t, mins(31)), "breached");
 });
 
 test("receiving an emergency restarts its SLA; other types unchanged", () => {

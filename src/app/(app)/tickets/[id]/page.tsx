@@ -8,7 +8,7 @@ import { CaseHistoryCard } from "@/components/tickets/case-history";
 import { prisma } from "@/lib/prisma";
 import { getTicketForView } from "@/actions/tickets";
 import { isManager } from "@/lib/access";
-import { EGYPTIAN, hasSla, SOURCE_LABELS, TRIAGE_LABELS, TYPE_LABELS, slaState, transferTargetsForTicket } from "@/lib/workflow";
+import { EGYPTIAN, hasSla, slaApprovedAt, SOURCE_LABELS, TRIAGE_LABELS, TYPE_LABELS, slaState, transferTargetsForTicket } from "@/lib/workflow";
 import { SlaBadge, StatusBadge, TeamChip, TypeBadge } from "@/components/ui/badge";
 import { SlaCountdown } from "@/components/tickets/sla-countdown";
 import { displayName, formatBytes, formatDateTime, formatSince } from "@/lib/utils";
@@ -39,6 +39,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
   if (!view) notFound();
   const { ticket, perms, user } = view;
 
+  const approvedAt = slaApprovedAt(ticket);
   const holders = ticket.teams.filter((t) => t.access === "holder");
   const stageRows = ticket.slaClass ? await prisma.ticketStage.findMany({ where: { ticketId: ticket.id }, orderBy: { startedAt: "asc" } }) : [];
   // تذكرة تبرع عيني: بياناتها في جدول Donation
@@ -173,7 +174,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
 
           <div className="mb-4 grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
             <Info label="مهلة الإنجاز">
-              {!hasSla(ticket) ? "بدون مهلة" : ticket.status === "pending" ? <SlaCountdown deadline={ticket.slaDeadline.toISOString()} /> : formatDateTime(ticket.slaDeadline)}
+              {!hasSla(ticket) ? "بدون مهلة" : approvedAt ? <>توقفت عند {ticket.mersalPrelimAt?.getTime() === approvedAt.getTime() ? "الموافقة المبدئية" : "القرار"}<div className="text-xs text-slate-500">{formatDateTime(approvedAt)}</div></> : ticket.status === "pending" ? <SlaCountdown deadline={ticket.slaDeadline.toISOString()} /> : formatDateTime(ticket.slaDeadline)}
             </Info>
             <Info label="تاريخ الإنشاء">{formatDateTime(ticket.createdAt)}</Info>
             <Info label="أنشأها">{displayName(ticket.createdBy.fullName)}</Info>

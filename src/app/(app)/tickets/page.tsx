@@ -4,7 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isRestricted, isManager } from "@/lib/access";
 import { buildTicketWhere, isUnreceived, type TicketFilters } from "@/lib/ticket-filters";
-import { SOURCE_LABELS, STAGE_LABELS, TYPE_LABELS, hasSla, slaState, type StageKey, type TicketType } from "@/lib/workflow";
+import { SOURCE_LABELS, STAGE_LABELS, TYPE_LABELS, SLA_ORDER, hasSla, slaApprovedAt, slaState, type StageKey, type TicketType } from "@/lib/workflow";
 import { SlaBadge, StatusBadge, TeamChip, TypeBadge } from "@/components/ui/badge";
 import { SlaCountdown } from "@/components/tickets/sla-countdown";
 import { Input, Select } from "@/components/ui/form";
@@ -37,9 +37,9 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
       orderBy: sortKey
         ? [{ [SORT_FIELDS[sortKey]]: sortDir }, { createdAt: "desc" }]
         // الافتراضي — الكل: المفتوحة الأول (الأقرب لانتهاء المهلة)، وبعدها المغلقة الأحدث فالأقدم
-        : f.status === "pending" ? [{ slaDeadline: "asc" }]
+        : f.status === "pending" ? [...SLA_ORDER]
         : f.status === "closed" ? [{ closedAt: "desc" }]
-        : [{ status: "asc" }, { closedAt: { sort: "desc", nulls: "first" } }, { slaDeadline: "asc" }],
+        : [{ status: "asc" }, { closedAt: { sort: "desc", nulls: "first" } }, ...SLA_ORDER],
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
       include: {
@@ -241,7 +241,7 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
                   <Avatar name={t.createdBy.fullName} size="xs" />
                   <span className="truncate">{displayName(t.createdBy.fullName)} · {formatDateTime(t.createdAt)}</span>
                 </span>
-                {t.status === "pending" && hasSla(t) && <SlaCountdown deadline={t.slaDeadline.toISOString()} />}
+                {t.status === "pending" && hasSla(t) && !slaApprovedAt(t) && <SlaCountdown deadline={t.slaDeadline.toISOString()} />}
               </div>
             </Link>
           );
@@ -321,7 +321,7 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
                       </span>
                     ))}
                     <SlaBadge state={sla} />
-                    {t.status === "pending" && hasSla(t) && (
+                    {t.status === "pending" && hasSla(t) && !slaApprovedAt(t) && (
                       <>
                         <SlaCountdown deadline={t.slaDeadline.toISOString()} />
                         <div className="h-1 w-full overflow-hidden rounded-full bg-slate-100" title="الوقت المستهلك من المهلة">

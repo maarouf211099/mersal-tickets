@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { cleanupTmpUploads } from "./storage";
 import { stageSlaTick } from "./stage-sla";
 import { prisma } from "./prisma";
-import { DEFAULT_TEAMS } from "./workflow";
+import { DEFAULT_TEAMS, SLA_RUNNING } from "./workflow";
 import { notify, teamMemberIds } from "./notify";
 import { backfillCaseDecisions, caseDecisionSyncTick } from "./case-sync";
 
@@ -83,7 +83,7 @@ async function seedAdmin() {
 async function slaBreachTick() {
   const now = new Date();
   const due = await prisma.ticket.findMany({
-    where: { status: "pending", slaDeadline: { lt: now }, slaBreachNotifiedAt: null },
+    where: { status: "pending", slaDeadline: { lt: now }, slaBreachNotifiedAt: null, ...SLA_RUNNING },
     select: {
       id: true, ticketNumber: true, createdById: true, assignedToId: true, beneficiaryName: true, caseCode: true,
       teams: { where: { access: "holder" }, select: { teamId: true } },

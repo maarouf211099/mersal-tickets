@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isRestricted, teamHoldScope, ticketScope } from "@/lib/access";
-import { TYPE_LABELS, hasSla, slaLabel, slaState, type TicketType } from "@/lib/workflow";
+import { TYPE_LABELS, SLA_ORDER, SLA_RUNNING, hasSla, slaApprovedAt, slaLabel, slaState, type TicketType } from "@/lib/workflow";
 import { SlaBadge, TeamChip, TypeBadge } from "@/components/ui/badge";
 import { SlaCountdown } from "@/components/tickets/sla-countdown";
 import { CountUp } from "@/components/ui/count-up";
@@ -27,12 +27,12 @@ export default async function DashboardPage() {
 
   const [byType, breached, closedToday, mine, urgent, teams] = await Promise.all([
     prisma.ticket.groupBy({ by: ["type"], where: { AND: [scope, { status: "pending" }] }, _count: true }),
-    prisma.ticket.count({ where: { AND: [scope, { status: "pending", slaDeadline: { lt: now } }] } }),
+    prisma.ticket.count({ where: { AND: [scope, { status: "pending", slaDeadline: { lt: now }, ...SLA_RUNNING }] } }),
     prisma.ticket.count({ where: { AND: [scope, { status: "closed", closedAt: { gte: startOfDay } }] } }),
     prisma.ticket.count({ where: { AND: [scope, { status: "pending", assignedToId: user.id }] } }),
     prisma.ticket.findMany({
       where: { AND: [scope, { status: "pending" }] },
-      orderBy: { slaDeadline: "asc" },
+      orderBy: [...SLA_ORDER],
       take: 10,
       include: { teams: { where: { access: "holder" }, include: { team: true } } },
     }),
@@ -139,7 +139,7 @@ export default async function DashboardPage() {
                     <td>
                       <div className="flex flex-col items-start gap-1">
                         <SlaBadge state={slaState(t, now)} />
-                        {hasSla(t) && <SlaCountdown deadline={t.slaDeadline.toISOString()} />}
+                        {hasSla(t) && !slaApprovedAt(t) && <SlaCountdown deadline={t.slaDeadline.toISOString()} />}
                       </div>
                     </td>
                   </tr>
